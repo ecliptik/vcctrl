@@ -1,6 +1,6 @@
 # docs — what is here and which of it is current
 
-29 files, written over a campaign rather than designed. This says what each
+30 files, written over a campaign rather than designed. This says what each
 is for, and — more importantly — **which numbers in them have been retracted**,
 because several documents carry a live figure and a withdrawn one in the same
 section.
@@ -96,6 +96,13 @@ MCP client can drive the system without a person typing commands. Setup for
 both clients, the safety model (shared lock, named confirmation, board-
 scoped power), and a status table of what's been proven live versus
 unit-tested only. PC/DOS only so far, by operator direction.
+
+**`RIG-OPERATIONS.md`** — supporting a real-hardware round rather than
+driving it: the rules that decide who may act (lock, power, a peer's relayed
+go-ahead is not the operator's), the per-round watch recipe and what each
+watch's numbers mean, the Monitor-pipe pitfalls that already cost a round,
+and the capture stick's fault history with its current state (2026-11-20)
+and next step. Written so a session starting cold can pick the role up.
 
 ## The KVM (webkvm session's component)
 
