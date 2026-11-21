@@ -142,10 +142,20 @@ and one cable; "follows the stick" means across the daemon host's USB ports.
   present but wedged (state `nosignal`/`stalled`) is never touched. It
   re-learns the port after a move.
 
+- Soak and round, same day: after the 19:05Z drop the stick was quiet from
+  19:05Z onward. A one-hour soak with the target off (23:59Z to 00:59Z, see the
+  recipe below) and then round RY (01:01Z to 02:51Z, six scored runs plus a
+  warm-up) had **zero** kernel USB lines of any kind, and a short follow-up
+  power-on at 03:12Z had none either. So the same stick and cable that dropped
+  39 times in the 45 minutes after the reseat held for about 8 hours.
+
 **Reading it:** a stick that has dropped three times in a minute is a stick or
-cable fault; a quiet hour is not a fix. **Next step:** the operator changes
-the cable, puts the stick behind a powered hub, or swaps in a spare stick.
-Software cannot fix it.
+cable fault; a quiet hour is not a fix, and neither is a quiet round: five
+quiet stretches (4, 9, 16, 32 and 103 minutes) were each ended by more drops.
+**Next step:** the operator changes the cable, puts the stick behind a powered
+hub, or swaps in a spare stick. Software cannot fix it. Until then treat every
+round's stick witness as unproven, keep the kernel tee running, and let the
+driver's rule (a drop inside a run voids that run) do the work.
 
 ### Manual port cycle (operator's go-ahead, in the acting session)
 
@@ -162,6 +172,76 @@ thing to do mid-round.
 A cell whose witness window contains a USB drop cannot be read (the owner's
 decision of 2026-11-20 keeps the stick as the witness and voids such a run).
 Record the drop time against the lock window so the driver can decide.
+
+## Scripts and the round procedure
+
+The watch scripts live in `tools/rig-watch/` (README there). All of them are
+read-only on the rig. Set `VCCTRL_HOST` to the daemon host's ssh target on the
+control host first; none of the scripts names a host. Each is armed as a
+background watch (`Monitor`, 30 min maximum, re-arm on expiry and *before* it
+when a run is in progress, so there is only a short overlap and no gap).
+
+| Watch | Command (control host) |
+|---|---|
+| state and board counters, lock changes | `ssh "$VCCTRL_HOST" 'python3 -u -' < tools/rig-watch/state-watch.py` |
+| capture state | `ssh "$VCCTRL_HOST" 'python3 -u -' < tools/rig-watch/capture-poller.py` |
+| input log (locks, resumes, drops, verify, errors) | `ssh "$VCCTRL_HOST" 'sudo tail -n0 -F /var/lib/vcctrl/input-<profile>.jsonl' \| grep --line-buffered -E '"kind":"(lock\.\|mouse\.resumed\|mouse\.dropped\|input\.verify)\|"ok": ?false\|hw-guard\|error'` |
+| the board's own mouse lines | `ssh "$VCCTRL_HOST" 'sudo journalctl -f -n0 -o short-iso --no-pager' \| grep --line-buffered "VC MOUSE"` |
+| plug state | a 15 s loop on `bin/vcctrl power state`, printing on an on/off change |
+| stick drops | `tools/rig-watch/stick-poll.sh '<since, local time>' [bus-port]` |
+| kernel tee | `tools/rig-watch/kern-tee.sh <abs outfile>` |
+
+A watch that only prints on a matching line (the input log, the board journal)
+is *armed, not proven* until a line has come through it. The state, capture and
+stick-poll watches print a baseline the moment they start, which proves them.
+
+**Reading a run.** The driver's lock rows give the window: `lock.acquired` by
+a `run-hw-<tag>` owner to `lock.released`. Take the counter snapshot at each
+(the state watch prints one on every lock change) and subtract: `ev_in` should
+equal `pkt_ok`, every loss counter should be unchanged, `ev_discarded` should
+not move inside a play window. A rescue shows as `pkt_resumed` and
+`partial_waits` each +1 (they can land one poll apart), `max_wait_ms` at or
+below its old high-water mark. A mouse event or two crossing a release into the
+gap is the drive-walk script's last click, delivered, not a loss. When
+`decode_errs` rises, run `classify-badframes.py` for the window: the same hash
+repeated and a decoded part that is flat black at a launch, game exit or reboot
+is the expected transient.
+
+**The tee and the slice (the stick witness).** Start `kern-tee.sh` before the
+relay-on and check the header and two heartbeat lines before the driver
+starts. After power-off, pull the journal for the power-on window *by UTC
+string* (`journalctl -k --since "<date time> UTC" --until "<date time> UTC"
+--utc -o short-iso-precise`; without the `UTC` suffix `--since` and `--until`
+read local time and the window silently shifts), replace the host name, put a
+`### WINDOW <from> UTC .. <to> UTC` header on it, run the same query over a
+window with a known line as a control (an empty slice from a broken query looks
+identical to a clean round), and diff it against the tee. The slice is the
+authority; the tee is the backstop. Then stop the tee (a TERM; the script kills
+its remote follow by name) and check no `journalctl -f` or `rig-tee-journal`
+process is left on the daemon host.
+
+**The journal is volatile.** It lives in `/run` (about 32 MB, cleared on a
+daemon-host reboot) and a dropping stick adds a thousand "cannot submit urb"
+lines per drop, so kernel lines from a bad day are gone within a day. Pull
+slices promptly. Two follows have gone wrong: a `cut` stage that buffered, and a
+correctly buffered `journalctl -f` over ssh that dropped a line; hence the
+count poll for anything that must not be missed.
+
+**A stick soak** (asked for before a round when the stick has misbehaved):
+with the target off and no power or port action, poll the kernel journal for
+disconnect, reset and "Cannot enable" lines on the stick's port for about an
+hour, note whether the camera on the same hub dropped, and note the capture
+state's respawn counters did not move (the daemon's own `unavailable` /
+`starting` transitions show up there). Report the window in UTC, the counts and
+the port path, and a read: stick or connection. An hour of quiet is a sample.
+
+**Before and after a round.** Before relay-on ask the services that touch the
+Gateway's plug and ping to hold both (the once-a-minute plug read in Home
+Assistant stays; stopping it is the owner's call). After power-off, confirm in
+the power log (not only the plug watch) that the plug went off, then send the
+all-clear so they release the hold and unpause. The power-off itself is the
+driver's, and so is the power-on. The owner's go-ahead for a power-on is given
+in the session that acts on it, not relayed.
 
 ## Where the rest lives
 
