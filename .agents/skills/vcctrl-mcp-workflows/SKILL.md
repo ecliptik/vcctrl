@@ -265,9 +265,11 @@ input lock and touches
 no hardware, so there's no reason to skip it even for a read-only or
 diagnostic sequence.
 
-**When a driving sequence needs the operator's go-ahead (a power/reboot/
-swap action, or anything else genuinely their call), don't just ask in
-plain text and sit idle.** A rig-driving session runs long with waits
+**Power (on, off, cycle) and USB port cycles are approved, not asked:**
+raise one `rig-power` approval request from the session that will act and
+wait for its answer; don't also ask in the session. **When a driving
+sequence needs the operator's call on anything else (a swap, a judgement
+only they can make), don't just ask in plain text and sit idle.** A rig-driving session runs long with waits
 between turns, so a prose question can sit unseen for a while. Call
 `PushNotification` (pushes to the operator's phone if Remote Control is
 connected) alongside `AskUserQuestion` (the actual interactive yes/no

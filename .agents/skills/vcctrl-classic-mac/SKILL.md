@@ -237,14 +237,14 @@ Done on the 512Ke on 2026-10-15, at the owner's request. Use exactly this:
    volumes over LocalTalk, with the watch cursor up for **30-60 s**.
 5. Wait for **"You may now switch off your Macintosh safely."** (a dialog
    with a Restart button; the 512Ke has no soft power-off). Only then:
-6. `vcctrl power off` (the plug; owner's go-ahead). Proof it's off:
+6. `vcctrl power off` (the plug; one `rig-power` approval). Proof it's off:
    `power state` shows `on: false` and **0 mW**. NOT the video: with the Mac
    off, the RGB2HDMI emits a flat WHITE frame, which `shot` still calls a
    picture.
 7. Closing `note-set` ("… shut down and powered off at the plug"), release
    the lock, and tell any peer.
 
-To start it again: `vcctrl power on` (owner's OK). The 512Ke boots from a
+To start it again: `vcctrl power on` (one `rig-power` approval). The 512Ke boots from a
 Floppy Emu in HD20 mode (it has no SCSI port). AppleShare volumes are not
 remounted at boot: no volume is set to open at startup, and the owner wants
 it kept that way (2026-10-16). Mount by hand when needed (Chooser login, see
@@ -361,8 +361,8 @@ the stick emits a flat blank, and the refusal then says it waited.
 ## Restart, screensaver
 
 - Restart: Special → Restart (press-drag the menu). There is no Power key
-  to send. Hard restart: the plug (`vcctrl power cycle`), but only with the
-  owner's go-ahead, because it cuts power with no shutdown.
+  to send. Hard restart: the plug (`vcctrl power cycle`), but only with a
+  `rig-power` approval, because it cuts power with no shutdown.
 - After Dark is on the disk. If a screensaver is running, the picture
   changes on its own and `pointer_check` may fail or find nothing. Wake it
   with `mouse move 40 0` then `mouse move -40 0`: **a 1-count move does

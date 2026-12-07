@@ -213,3 +213,58 @@ a freshly-fetched log's *contents* as belonging entirely to the run that
 just happened, diff it against (or otherwise account for) whatever the same
 filename held before that run, especially for a target whose `.EXE` gets
 replaced more often than its whole environment gets rebuilt.
+
+## Short facts about this rig
+
+One line each; each one has cost a session time before.
+
+- **The DOS console normally sits in VGA mode 12h** (640x480x16, framebuffer
+  at segment A000), set by AUTOEXEC so the capture stick can lock. A program
+  that writes straight to B000/B800 shows nothing. The BIOS mode byte at
+  0040:0049 reads 18 decimal there, which is 12h, not "0x18".
+- **In mode 12h, INT 10h AH=0Eh with BL=0 draws invisible text** (colour 0 on
+  colour 0). DOS's own output uses BX=0007h. Print through INT 21h, or set
+  BL=7.
+- **RDTSC from a real-mode or V86 DOS program hard-hangs the Gateway under
+  EMM386.** PS/2 dies and Ctrl-Alt-Del does nothing; only a power cycle
+  recovers. DJGPP/CWSDPMI protected-mode code has run RDTSC on the same rig
+  without a hang.
+- **Never enter BIOS/CMOS setup, not even to read a setting.** The operator
+  forbade it outright; ask the operator for the value instead.
+- **The Gateway's DOS has no MOVE and no directory rename.** COPY, check the
+  copy against a byte-exact listing (`vcctrl file-refresh`), then DEL. Type
+  one command per prompt: writes to a big directory are slow, and a second
+  line typed early overflows the 15-key BIOS buffer.
+- **Audio reads exactly -91 dB with the target off** (an all-zero buffer).
+  That is not a wedged capture; judge a wedge only by -91 after power-on (the
+  live floor is about -65 to -72). The PCM ring holds only about 22 s, so
+  sample during a cell, not after it.
+- **A VGA splitter in the path costs about 38% amplitude and 32% edge
+  sharpness.** It attenuates without distorting, and it is fully reversible;
+  every brightness figure taken with it fitted is not comparable to one
+  without.
+- **`vcctrl_pin` protects only from the moment it is called.** It does not
+  grow the ring or bring back frames already evicted. Pin before the moment
+  you care about.
+- **A pinned, full ring refuses the new frames that would show the picture
+  came back.** A `frozen` video state is not trustworthy until the pin is off:
+  run `vcctrl pin off`, then read the state again.
+- **`stale: false` on a dinspect reading covers USB4VC board changes only.** A
+  PCI card or CPU swap is invisible to the daemon; re-scan after any physical
+  swap (see the `vcctrl-dinspect-sysinfo` skill).
+- **The staged-file queue is daemon-global and survives a failed send.** It
+  may hold another session's payload. List it before staging or sending, and
+  clear only your own entries, by name.
+- **`vcctrl-cell` never types a boot-profile digit.** It checks the profile
+  witness and refuses if the machine is not already there; only
+  `vcctrl-collect` and `vcctrl-sweep` select a profile by digit.
+- **The rig has two separate FTP servers on the same port**: the daemon's own
+  embedded server on the daemon host (the routine VCGET/VCCHK/VCLIST tier) and
+  a bootstrap server on the control host (the only repair path for the
+  routine tier without a card swap). They have different credentials; don't
+  mix them up.
+- **Restarting vcctrld takes about 90 s.** The capture ffmpeg child ignores
+  SIGTERM and systemd waits out its stop timeout. That is not a hang.
+- **The daemon host has no internet route.** Fetch packages and files on the
+  control host and copy them over; anything needed at the bench must already
+  be on it.
