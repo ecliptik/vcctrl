@@ -9039,7 +9039,7 @@ def test_the_daemon_takes_its_constants_from_config():
         "daemon:\n"
         "  socket: /run/not-the-default.sock\n"
         "  state_dir: /var/lib/elsewhere\n"
-        "  web: {port: 65001, tls_port: 65002, bind: 10.9.9.9}\n"
+        "  web: {port: 65001, tls_port: 65002, bind: 192.0.2.9}\n"
         "capabilities:\n"
         "  power: {backend: kasa-legacy, settings: {host: 203.0.113.7,\n"
         "          port: 9998, cycle_off_s: 3.5}}\n"
@@ -9064,7 +9064,7 @@ def test_the_daemon_takes_its_constants_from_config():
         check("web port comes from config", m.WEB_PORT == 65001, m.WEB_PORT)
         check("tls port comes from config", m.WEB_TLS_PORT == 65002,
               m.WEB_TLS_PORT)
-        check("bind comes from config", m.WEB_BIND == "10.9.9.9", m.WEB_BIND)
+        check("bind comes from config", m.WEB_BIND == "192.0.2.9", m.WEB_BIND)
         check("power cycle duration comes from config",
               m.POWER_CYCLE_OFF_S == 3.5, m.POWER_CYCLE_OFF_S)
         check("the plug host comes from config",
@@ -11581,7 +11581,7 @@ def test_dos_filename_mangles_rather_than_truncating_silently():
     check("illegal characters are replaced, not dropped",
           name == "MY_PHOTO.JPG", name)
 
-    name, notes = f("/home/someone/READ.ME")
+    name, notes = f("/home/user/READ.ME")
     check("a path is reduced to its basename", name == "READ.ME", name)
 
     name, notes = f("already.ok")
@@ -12167,8 +12167,8 @@ def test_dos_filename_contains_a_path_traversal():
               "/" not in name and "\\" not in name and ".." not in name
               and not name.startswith("."), name)
         check("%r joins back inside the root" % evil,
-              os.path.dirname(os.path.join("/srv/stage", name))
-              == "/srv/stage", name)
+              os.path.dirname(os.path.join("/ftp/stage", name))
+              == "/ftp/stage", name)
 
     check("a phone photo's extension is named, not just counted",
           any(".JPE" in n for n in f("my-photo-2026.jpeg")[1]),
@@ -14086,9 +14086,9 @@ def test_the_probe_is_quiet_and_the_target_is_not():
     check("an authenticated close is KEPT",
           f("FTP session closed (disconnect).", True) is False)
     for line in ("USER 'dos' logged in.",
-                 "RETR /srv/stage/HELLO.TXT completed=1 bytes=49",
-                 "STOR /srv/incoming/HELLO.TXT.CHK completed=1 bytes=49",
-                 "CWD /srv/stage 250"):
+                 "RETR /ftp/stage/HELLO.TXT completed=1 bytes=49",
+                 "STOR /ftp/incoming/HELLO.TXT.CHK completed=1 bytes=49",
+                 "CWD /ftp/stage 250"):
         check("kept: %s" % line[:28], f(line, True) is False)
         # And kept even unauthenticated -- anything that is not a session
         # boundary is somebody doing something, which is worth seeing.
@@ -14843,7 +14843,7 @@ def test_a_failed_tls_handshake_does_not_kill_the_accept_loop():
 
         srv = vcweb.TLSServer.__new__(vcweb.TLSServer)
         srv.socket = type("S", (), {
-            "accept": staticmethod(lambda: (FakeSock(), ("10.0.0.9", 44300)))})()
+            "accept": staticmethod(lambda: (FakeSock(), ("192.0.2.10", 44300)))})()
         srv._context = lambda: FakeCtx()
 
         try:

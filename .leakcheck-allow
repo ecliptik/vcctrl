@@ -1,0 +1,11 @@
+# leakcheck exceptions for this repo (see the owner's leakcheck tool).
+# Each line names nothing private; anything that would goes in .git/info/leakcheck-allow.
+#
+# /home/pi/usb4vc is the upstream USB4VC image's own install layout (its
+# rpi_app hard-codes it); vcctrl reads it from daemon.usb4vc.* in the config
+# and only falls back to it. The default Raspberry Pi OS user, not a host of ours.
+host-path /home/pi/
+# RFC 7042 documentation range for MAC addresses (00-00-5E-00-53-xx).
+mac 00:00:5[Ee]:00:53:
+# Vendored upstream code, kept byte-for-byte.
+path vendor/pyftpdlib/*
