@@ -18,7 +18,11 @@ The owner chose, as a returnable test (lab 01M9Z0DHT9; not yet ordered as of 202
 - **LINDY 38284** VGA + audio → HDMI converter (AG02EX chip). A user report
   says 720x400@70 "works perfectly". It is not documented to buffer frames,
   so it is expected to pass 70 Hz through [inferred].
-- **An MS2130 USB 3 HDMI capture stick**, UVC, `345f:2130`. No source
+- **An MS2130 USB 3 HDMI capture stick**, UVC, `345f:2130`: the owner's
+  Papeaso stick, borrowed from navi (the Mac rig) while navi is off (owner,
+  2026-12-16). navi's config names it `MACROSILICON USB3.0 Capture`, the
+  usual MS2130 name [inferred]; confirm `345f:2130` with lsusb in step 1,
+  and give it back to navi after the test. No source
   documents that it accepts a 70 Hz HDMI input; that is the open question
   this test answers.
 
