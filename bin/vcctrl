@@ -118,7 +118,18 @@ if [[ "$1" == "stage-file" || "$1" == "file_stage" ]]; then
     echo "vcctrl: stage-file needs a local file to stage" >&2
     exit 3
   fi
-  src="$2"
+  # Flags are not positional: `stage-file PATH --replace` (no name) must not
+  # take "--replace" as the name. It did, 2026-12-16 (sdlports): every file
+  # staged as "--REPLAC" and each call replaced the last.
+  pos=(); extra=()
+  for a in "${@:2}"; do
+    if [[ "$a" == "--replace" ]]; then extra+=(--replace); else pos+=("$a"); fi
+  done
+  src="${pos[0]:-}"
+  if [[ -z "$src" ]]; then
+    echo "vcctrl: stage-file needs a local file to stage" >&2
+    exit 3
+  fi
   if [[ ! -f "$src" ]]; then
     echo "vcctrl: $src is not a file on this machine" >&2
     exit 3
@@ -129,10 +140,12 @@ if [[ "$1" == "stage-file" || "$1" == "file_stage" ]]; then
   fi
   # Named by the caller if they gave one, otherwise the file's own name --
   # decided HERE, while the original path still exists.
-  name="${3:-$(basename -- "$src")}"
+  name="${pos[1]:-$(basename -- "$src")}"
+  if [[ "$name" == -* ]]; then
+    echo "vcctrl: stage-file: a name cannot start with '-' ($name)" >&2
+    exit 3
+  fi
   rtmp="/tmp/vcctrl-stage.$$.$RANDOM"
-  extra=()
-  for a in "$@"; do [[ "$a" == "--replace" ]] && extra+=(--replace); done
   cleanup_stage() {
     ssh "${SSH_OPTS[@]}" "$VCCTRL_HOST" "rm -f -- $(printf '%q' "$rtmp")" \
       >/dev/null 2>&1 || true

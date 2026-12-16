@@ -23,25 +23,31 @@ analog VGA capture is not a pixel-exact HDMI picture.
 ## Measured, 2026-12-16
 
 On the one real capture in the repo (`tests/fixtures/find-count-psm3-drops-it.jpg`,
-MS2109 stick, an earlier card), every glyph that card draws the same way as
-IBM's VGA font correlated at 0.97 or better, and every glyph it draws
-differently at 0.93 or worse. Before the threshold sat in that gap, five of
-those eleven came back as the wrong character. Now the frame is refused,
-the reason says to dump the card's font, and every character it did read is
-right. Synthetic mode 12h, 03h and inverse-video screens read exactly.
+MS2109 stick, the Gateway's ATI Mach64 CT), every glyph that card draws the
+same way as IBM's VGA font correlated at 0.97 or better, and every glyph it
+draws differently at 0.93 or worse. Before the threshold sat in that gap,
+five of those eleven came back as the wrong character. Under the IBM font
+the frame is now refused, the reason says to dump the card's font, and every
+character it did read is right.
 
-**Not yet measured:** any frame from the current card (ATI Mach64 CT) or from
-the LINDY + MS2130 chain (see `lab/CAPTURE-SWAP.md`).
+With the card's own font (`common/fonts/ati_mach64_ct_8x16.bin`, dumped with
+FONTDUMP during the DOSKUTSU FR1 round, 2026-12-16), the same frame reads
+all 92 inked cells exactly. Synthetic mode 12h, 03h and inverse-video screens
+read exactly.
+
+**Not yet measured:** any frame from the LINDY + MS2130 chain (see
+`lab/CAPTURE-SWAP.md`), or a second real Mach64 frame.
 
 ## Using it
 
 - `bin/vcctrl_common.read_screen(shot)`: the font read when every inked cell
-  matched, else tesseract as before. Callers that are fine today keep their
-  behaviour until a matching font is in place.
+  matched, else tesseract as before.
 - `tools/screentext/screentext FRAME.jpg [--font F]`: read one frame and show
   why it refused.
-- `VCCTRL_SCREEN_FONT`: the font file to match against (default: the IBM VGA
-  ROM font in `common/fonts/`).
+- `VCCTRL_SCREEN_FONT`: one font file to match against. Unset (the normal
+  case), every font in `common/fonts/` is tried, and the first that reads
+  every inked cell wins. A font that isn't the card's own leaves the glyphs
+  it draws differently unread, so it can't win by mistake.
 - `tools/fontdump/FONTDUMP.COM`: run on the target to dump the installed
   card's font.
 

@@ -16,14 +16,15 @@ the nine one-pixel shifts around its grid position, and the best
 correlation names the character.
 
 THE FONT MUST BE THE CARD'S OWN. Measured on the MS2109 frame in
-tests/fixtures (an earlier card's BIOS): every glyph that card draws the
+tests/fixtures (the Gateway's ATI Mach64 BIOS): every glyph that card draws the
 same way as IBM's VGA ROM correlated at 0.97 or better, and every glyph it
 draws differently (its N, A, R, S, T, E, K, ':', '\\', '"', '2') at 0.93 or
 worse -- read as the wrong character five times out of eleven. MIN_CORR
 sits in that gap, so a glyph that is not the font's own is refused rather
 than misread, and a screen in a different font comes back ok=False with a
 reason that says to dump that card's font (tools/fontdump) -- never as a
-guess. The capture itself was sharp: blurring the templates to "model the
+guess. With the card's own dump (fonts/ati_mach64_ct_8x16.bin) the same
+frame reads every inked cell exactly. The capture itself was sharp: blurring the templates to "model the
 analog path" lowered every exact match and made I/l and F/P near-ties.
 
 Needs numpy and PIL. It runs on the client (the control host), where
@@ -331,9 +332,44 @@ def read(image, font_path=DEFAULT_FONT, min_corr=MIN_CORR, min_gap=MIN_GAP,
         if near >= max(4, (inked - read_ok) // 2):
             reason += ("; %d cells look like text in a different drawing of "
                        "the font: dump this card's font with tools/fontdump "
-                       "and pass it as font_path" % near)
+                       "and add it to common/fonts" % near)
         return {"ok": False, "lines": lines, "text": None,
                 "score": round(score, 3), "layout": layout,
                 "reason": reason}
     return {"ok": True, "lines": lines, "text": "\n".join(lines),
             "score": round(score, 3), "layout": layout, "reason": None}
+
+
+def installed_fonts(font_dir=FONT_DIR):
+    """Every font in common/fonts, by path, in name order."""
+    try:
+        names = sorted(n for n in os.listdir(font_dir) if n.endswith(".bin"))
+    except OSError:
+        return []
+    return [os.path.join(font_dir, n) for n in names]
+
+
+def read_any(image, fonts=None, **kw):
+    """read() with each font in turn; the result names the `font` it used.
+
+    Safe to try them all: a font that is not the card's own leaves the cells
+    drawn differently unread (they correlate at most ~0.93, under MIN_CORR),
+    so the wrong font cannot produce a full read. Prefers a read with every
+    inked cell matched, then the best acceptable one; when none is
+    acceptable, returns the best refusal so its reason (and font hint) shows.
+    """
+    fonts = fonts or installed_fonts() or [DEFAULT_FONT]
+    if not isinstance(image, (bytes, bytearray, str)):
+        buf = io.BytesIO()
+        image.convert("RGB").save(buf, "PNG")
+        image = buf.getvalue()
+    best = None
+    for path in fonts:
+        r = read(image, font_path=path, **kw)
+        r["font"] = os.path.basename(path)
+        if r["ok"] and r["score"] >= 1.0:
+            return r
+        key = (r["ok"], r["score"])
+        if best is None or key > (best["ok"], best["score"]):
+            best = r
+    return best

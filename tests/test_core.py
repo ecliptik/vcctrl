@@ -17619,13 +17619,23 @@ def test_screentext_reads_a_dos_screen_by_its_font():
     r = st.read(b.getvalue())
     check("a graphics/noise frame is refused", not r["ok"], r["score"])
 
-    # 5. A REAL capture in another card's font (tests/fixtures, MS2109,
-    #    an earlier card's BIOS): refused, with the font hint, and every
-    #    character it did read is right.
+    # 5. A REAL capture (tests/fixtures, MS2109 stick, 2026-08-24) from the
+    #    Gateway's ATI Mach64, whose BIOS draws N, A, R, S, T, E, K, ':',
+    #    '\\', '"' and '2' unlike IBM's. Under the IBM font: refused, with the
+    #    font hint, and every character it did read is right. Under the
+    #    card's own font (FONTDUMP on the rig, 2026-12-16): read exactly.
     fx = os.path.join(HERE, "fixtures", "find-count-psm3-drops-it.jpg")
     truth = [r'C:\>FIND /I /C "THRASH_CENTRE" C:\DOSKUTSU\CLRENV.BAT',
              r"---------- C:\DOSKUTSU\CLRENV.BAT", "count: 2", "", "C:\\>"]
-    r = st.read(fx)
+    mach64 = os.path.join(st.FONT_DIR, "ati_mach64_ct_8x16.bin")
+    r = st.read(fx, font_path=mach64)
+    check("the card's own font reads the real capture exactly",
+          r["ok"] and r["score"] == 1.0 and r["lines"] == truth,
+          (r["score"], r["lines"], r["reason"]))
+    r = st.read_any(fx)
+    check("read_any picks the card's font by itself",
+          r["ok"] and r["font"] == "ati_mach64_ct_8x16.bin", r.get("font"))
+    r = st.read(fx, font_path=st.DEFAULT_FONT)
     check("a screen in a different font is refused", not r["ok"], r["score"])
     check("and the reason says to dump this card's font",
           "tools/fontdump" in (r["reason"] or ""), r["reason"])
@@ -17655,6 +17665,13 @@ def test_screentext_reads_a_dos_screen_by_its_font():
     check("read_screen returns the exact font read for a clean screen",
           got == "\n".join(lines) + "\n", got)
     got = common.read_screen(fx)
+    check("read_screen reads the real capture in the card's font",
+          got == "\n".join(truth) + "\n", got)
+    os.environ[common.SCREEN_FONT_ENV] = st.DEFAULT_FONT
+    try:
+        got = common.read_screen(fx)
+    finally:
+        del os.environ[common.SCREEN_FONT_ENV]
     check("read_screen does not return a refused font read",
           got is None or st.UNSURE not in got, got)
 
@@ -17806,3 +17823,73 @@ def test_vcmqtt_publishes_read_only_home_assistant_discovery():
     check("no lock is no round; an unmetered plug is a null draw",
           s2["round"] is False and s2["draw_w"] is None
           and s2["video"] == "unknown" and s2["cpu"] == "unknown", s2)
+
+
+def test_stage_file_never_takes_a_flag_as_the_name():
+    """`stage-file PATH --replace` (no name) staged every file as "--REPLAC",
+    each call replacing the last (sdlports, 2026-12-16, through
+    vcctrl_stage_file(replace=True)). bin/vcctrl took the third word as the
+    name, and so did bin/vcctrl-client. Both now skip flags, refuse a name
+    that starts with '-', and the MCP tool puts the flag first."""
+    print("\nstage-file flags")
+    import subprocess
+    import tempfile
+    d = tempfile.mkdtemp(prefix="stageflag")
+    src = os.path.join(d, "GAME.EXE")
+    with open(src, "wb") as fh:
+        fh.write(b"MZ")
+    fake = os.path.join(d, "bin")
+    os.mkdir(fake)
+    log = os.path.join(d, "ssh.log")
+    for tool in ("ssh", "scp"):
+        with open(os.path.join(fake, tool), "w") as fh:
+            fh.write('#!/bin/sh\necho "%s $*" >> %s\nexit 0\n' % (tool, log))
+        os.chmod(os.path.join(fake, tool), 0o755)
+    env = dict(os.environ, PATH=fake + os.pathsep + os.environ["PATH"],
+               VCCTRL_HOST="fakehost", VCCTRL_SSH_CTL_DIR=d)
+    root = os.path.join(HERE, os.pardir)
+
+    def wrapper(*args):
+        if os.path.exists(log):
+            os.remove(log)
+        r = subprocess.run(["bash", os.path.join(root, "bin", "vcctrl"),
+                            "stage-file"] + list(args), env=env,
+                           capture_output=True, text=True, timeout=20)
+        remote = ""
+        if os.path.exists(log):
+            remote = [l for l in open(log).read().splitlines()
+                      if "vcctrl stage-file" in l]
+            remote = remote[0].rstrip() if remote else ""
+        return r.returncode, remote, r.stderr
+
+    rc, remote, _ = wrapper(src, "--replace")
+    check("wrapper: PATH --replace stages under the file's own name",
+          rc == 0 and remote.endswith(" GAME.EXE --replace"), (rc, remote))
+    rc, remote, _ = wrapper("--replace", src, "NEW.EXE")
+    check("wrapper: a leading flag is not the path",
+          rc == 0 and remote.endswith(" NEW.EXE --replace"), (rc, remote))
+    rc, remote, _ = wrapper(src)
+    check("wrapper: no flag, no --replace",
+          rc == 0 and remote.endswith(" GAME.EXE"), (rc, remote))
+    rc, remote, err = wrapper(src, "-x")
+    check("wrapper: a name starting with '-' is refused before any copy",
+          rc == 3 and not remote and "cannot start" in err, (rc, remote, err))
+
+    # The client on the daemon host.
+    cl = _load("bin/vcctrl-client", "vcc_client_stageflag")
+    calls = []
+    cl.stage_file = lambda p, n=None, replace=False, cmd="file_stage": (
+        calls.append((p, n, replace)) or 0)
+    cl.main(["stage-file", "/tmp/x.bin", "--replace"])
+    cl.main(["stage-file", "--replace", "/tmp/x.bin", "Y.BIN"])
+    rc = cl.main(["stage-file", "/tmp/x.bin", "-q"])
+    check("client: flags are never the path or the name",
+          calls == [("/tmp/x.bin", None, True), ("/tmp/x.bin", "Y.BIN", True)],
+          calls)
+    check("client: a name starting with '-' is refused", rc == 3, rc)
+
+    # The MCP tool's argv.
+    src_mcp = open(os.path.join(root, "agent", "vcctrl_mcp.py")).read()
+    body = src_mcp.split("def vcctrl_stage_file", 1)[1].split("@mcp.tool", 1)[0]
+    check("MCP: --replace is added before the path",
+          body.index('args.append("--replace")') < body.index("args.append(path)"))

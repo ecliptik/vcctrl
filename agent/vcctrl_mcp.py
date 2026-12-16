@@ -1483,11 +1483,16 @@ def vcctrl_stage_file(path: str, name: "str | None" = None,
     exist on the machine running this MCP server; bin/vcctrl handles the
     copy to the daemon host itself (the same --out-style host-boundary
     handling as every capture tool, mirrored the other direction)."""
-    args = ["stage-file", path]
-    if name is not None:
-        args.append(name)
+    # The flag goes before the positionals: "stage-file PATH --replace" with
+    # no name once staged every file as "--REPLAC" (2026-12-16, sdlports).
+    # bin/vcctrl (same checkout) and bin/vcctrl-client skip flags wherever
+    # they are; the Pi always gets PATH NAME --replace from bin/vcctrl.
+    args = ["stage-file"]
     if replace:
         args.append("--replace")
+    args.append(path)
+    if name is not None:
+        args.append(name)
     return _run_vcctrl(args, timeout=120.0)
 
 

@@ -803,8 +803,8 @@ def _screen_text():
         return None
 
 
-# The video card's own 8x16 font (dump it with tools/fontdump on the target),
-# or the IBM VGA ROM font when unset. See common/vcscreentext.py.
+# The video card's own 8x16 font (dump it with tools/fontdump on the target).
+# Unset: every font in common/fonts is tried. See common/vcscreentext.py.
 SCREEN_FONT_ENV = "VCCTRL_SCREEN_FONT"
 
 
@@ -821,11 +821,10 @@ def read_screen(shot):
     """
     try:
         st = _screentext_module()
-        kw = {}
         font = os.environ.get(SCREEN_FONT_ENV)
-        if font:
-            kw["font_path"] = font
-        r = st.read(shot, **kw)
+        # One named font, or every font in common/fonts (a wrong one cannot
+        # read a screen fully, so trying them all is safe).
+        r = st.read(shot, font_path=font) if font else st.read_any(shot)
         if r.get("ok") and r.get("score", 0) >= 1.0:
             return r["text"] + "\n"
     except Exception:
