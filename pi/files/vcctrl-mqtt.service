@@ -1,0 +1,22 @@
+[Unit]
+Description=vcctrl read-only Home Assistant publisher over MQTT (daemon/vcmqtt.py)
+After=vcctrld.service network-online.target
+Wants=network-online.target
+
+[Service]
+# The broker, login and password FILE come from here; the file is the
+# operator's, written once and never by a deploy (see install_mqtt).
+EnvironmentFile=/etc/vcctrl/mqtt.env
+ExecStart=/usr/bin/python3 -u /opt/vcctrl/vcmqtt.py
+Restart=always
+RestartSec=10
+# Loopback GETs to the private KVM and one outbound connection to the
+# broker: the same unprivileged user as the public mirror, no input group.
+User=vcctrl-ro
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

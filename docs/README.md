@@ -74,6 +74,9 @@ reached a target that had no power to receive it.
 - **`MSD.md`** — USB mass storage: mounting a disk image onto a
   `hdmi-usb`-kind target over the same gadget as its keyboard/mouse.
 - **`PI5-MIGRATION.md`** — the Pi 3 → Pi 5 move, closed.
+- **`HOME-ASSISTANT.md`** — the read-only Home Assistant publisher
+  (`daemon/vcmqtt.py`): what HA sees, why it has no buttons, how it is
+  switched on.
 - **`SCREEN-TEXT.md`** — reading DOS screen text by matching the video
   BIOS's font instead of OCR; why the font must be the installed card's.
 

@@ -388,6 +388,36 @@ fi
 # function is what makes the gap between now and then usable for more
 # than one named profile without hand-writing a new install_<name>_
 # profile() every time one is added.
+# install_mqtt(): the read-only Home Assistant publisher (daemon/vcmqtt.py).
+# OPT-IN BY A FILE THE OPERATOR WRITES: /etc/vcctrl/mqtt.env names the broker
+# (VCCTRL_MQTT_HOST, _USER, _PASSWORD_FILE; see vcmqtt.py's docstring).
+# Without it this does nothing, so no deploy turns the publisher on, and no
+# deploy ever writes the broker's address or a credential onto the Pi. The
+# password file must be readable by vcctrl-ro and nobody else.
+install_mqtt() {
+  if [ ! -f /etc/vcctrl/mqtt.env ]; then
+    echo "vcctrl-mqtt: /etc/vcctrl/mqtt.env not present, not installed (opt-in)"
+    return 0
+  fi
+  if [ ! -f "$SRC/daemon/vcmqtt.py" ] || [ ! -f "$SRC/pi/files/vcctrl-mqtt.service" ]; then
+    echo "vcctrl-mqtt: daemon/vcmqtt.py or its unit not in this checkout, skipping" >&2
+    return 0
+  fi
+  ensure_vcctrl_ro_user
+  sudo install -m 0644 "$SRC/daemon/vcmqtt.py" "$PREFIX/vcmqtt.py"
+  sudo install -m 0644 "$SRC/pi/files/vcctrl-mqtt.service" \
+    /etc/systemd/system/vcctrl-mqtt.service
+  sudo systemctl daemon-reload
+  sudo systemctl enable vcctrl-mqtt >/dev/null 2>&1 || true
+  sudo systemctl restart vcctrl-mqtt
+  sudo systemctl --no-pager --lines=5 status vcctrl-mqtt || true
+}
+
+if [ "${1:-}" = "--mqtt-only" ]; then
+  install_mqtt
+  exit 0
+fi
+
 install_profile() {
   local name="$1"
   if [ -z "$name" ]; then
@@ -1129,3 +1159,6 @@ install_mcp
 # Same reasoning, same function --public-only uses above: a full install
 # also brings up the public read-only mirror, one code path.
 install_public
+
+# Opt-in: does nothing until the operator writes /etc/vcctrl/mqtt.env.
+install_mqtt

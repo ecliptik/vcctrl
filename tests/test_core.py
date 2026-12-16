@@ -17665,3 +17665,144 @@ def test_screentext_reads_a_dos_screen_by_its_font():
     r = st.read(fx)
     check("without numpy: refused with the reason",
           not r["ok"] and "numpy" in r["reason"], r["reason"])
+
+
+def test_vcmqtt_publishes_read_only_home_assistant_discovery():
+    """daemon/vcmqtt.py (owner's choice 2026-12-16): announces the rig to
+    Home Assistant over MQTT, READ-ONLY. Run against a fake broker and a
+    fake private KVM: it must set a last will, never subscribe, publish no
+    command topic, and report the plug, draw, video, board, CPU, and
+    'round in progress' from the input lock."""
+    print("\nvcmqtt")
+    import http.server
+    import importlib.util as _ilu
+    import socket as _socket
+    import threading
+    spec = _ilu.spec_from_file_location(
+        "vcmqtt_t", os.path.join(HERE, os.pardir, "daemon", "vcmqtt.py"))
+    vm = _ilu.module_from_spec(spec)
+    spec.loader.exec_module(vm)
+
+    pub = {"power": {"on": True, "power_mw": 25510},
+           "lock": {"owner": "dosags", "held_s": 12.5},
+           "video": {"state": "locked"},
+           "board": {"id": 1, "name": "IBM PC Compatible",
+                     "target": "Gateway 2000"},
+           "machine": {"kind": "vga-ps2"},
+           "build": "abc123",
+           "sysinfo": {"age_s": 60.0,
+                       "fields": {"CPU": "Intel 486DX2",
+                                  "XMS Memory": "43556 KB free"}}}
+    jpeg = b"\xff\xd8fakejpeg\xff\xd9"
+
+    class KVM(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            if self.path == "/public.json":
+                body, ctype = json.dumps(pub).encode(), "application/json"
+            elif self.path == "/shot.jpg":
+                body, ctype = jpeg, "image/jpeg"
+            else:
+                self.send_response(404)
+                self.end_headers()
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    kvm = http.server.HTTPServer(("127.0.0.1", 0), KVM)
+    threading.Thread(target=kvm.serve_forever, daemon=True).start()
+    upstream = "http://127.0.0.1:%d" % kvm.server_address[1]
+
+    # A broker that answers CONNACK and records every packet after it.
+    lsock = _socket.socket()
+    lsock.bind(("127.0.0.1", 0))
+    lsock.listen(1)
+    packets, connect = [], {}
+
+    def read_packet(c):
+        head = vm._recv_exact(c, 1)[0]
+        mult, length = 1, 0
+        while True:
+            b = vm._recv_exact(c, 1)[0]
+            length += (b & 0x7F) * mult
+            mult *= 128
+            if not b & 0x80:
+                break
+        return head, vm._recv_exact(c, length) if length else b""
+
+    def broker():
+        c, _ = lsock.accept()
+        c.settimeout(5)
+        head, body = read_packet(c)
+        connect["head"], connect["body"] = head, body
+        c.sendall(b"\x20\x02\x00\x00")
+        try:
+            while True:
+                packets.append(read_packet(c))
+        except Exception:
+            pass
+
+    threading.Thread(target=broker, daemon=True).start()
+    t = vm.topics("vcctrl_test", "homeassistant")
+    client = vm.MqttClient("127.0.0.1", lsock.getsockname()[1],
+                           "vcctrl_test", t["avail"], "offline")
+    client.connect()
+    runner = threading.Thread(
+        target=lambda: vm._run(client, t, "vcctrl_test", "homeassistant",
+                               upstream, 0.2, 60), daemon=True)
+    runner.start()
+    deadline = time.time() + 5
+    while time.time() < deadline and len(packets) < 14:
+        time.sleep(0.05)
+    client.close(graceful=False)
+    kvm.shutdown()
+
+    body = connect.get("body", b"")
+    check("CONNECT carries a retained last will on the availability topic",
+          connect.get("head") == 0x10 and body[9] & 0x24 == 0x24
+          and t["avail"].encode() in body and b"offline" in body,
+          connect)
+
+    def topic_payload(b):
+        n = struct.unpack("!H", b[:2])[0]
+        return b[2:2 + n].decode(), b[2 + n:]
+
+    import struct
+    pubs = [(h, topic_payload(b)) for h, b in packets if h & 0xF0 == 0x30]
+    kinds = {h & 0xF0 for h, _ in packets}
+    check("it never subscribes (read-only: no command path at all)",
+          0x80 not in kinds, sorted(kinds))
+    by_topic = {tp: (h, pl) for h, (tp, pl) in pubs}
+    configs = {tp: json.loads(pl) for tp, (h, pl) in by_topic.items()
+               if tp.endswith("/config")}
+    check("one discovery config per entity, plus the screen camera",
+          len(configs) == len(vm.ENTITIES) + 1, sorted(configs))
+    check("every config is retained",
+          all(by_topic[tp][0] & 0x01 for tp in configs))
+    check("no config has a command topic",
+          not any(k.startswith("command") for c in configs.values()
+                  for k in c), [list(c) for c in configs.values()])
+    state = json.loads(by_topic[t["state"]][1])
+    check("state: plug on, 25.5 W, video locked, board, CPU",
+          state["plug_on"] is True and state["draw_w"] == 25.5
+          and state["video"] == "locked" and state["board"] == "Gateway 2000"
+          and state["cpu"] == "Intel 486DX2", state)
+    check("state: a held input lock is a round in progress",
+          state["round"] is True
+          and json.loads(by_topic[t["lock"]][1])["holder"] == "dosags")
+    check("availability is published online",
+          by_topic.get(t["avail"], (0, b""))[1] == b"online")
+    check("the screen still is published as the JPEG bytes",
+          by_topic.get(t["screen"], (0, b""))[1] == jpeg)
+
+    # No lock, plug off, no reading: the state says so rather than guessing.
+    s2 = vm.state_doc({"power": {"on": False, "power_mw": None},
+                       "lock": {"owner": None}})
+    check("no lock is no round; an unmetered plug is a null draw",
+          s2["round"] is False and s2["draw_w"] is None
+          and s2["video"] == "unknown" and s2["cpu"] == "unknown", s2)
