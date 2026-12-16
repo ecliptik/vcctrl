@@ -4594,6 +4594,32 @@ class VideoCapability(Capability):
     # was confirmed rather than assumed.
     RESOLUTION = CFG.default("capabilities.video.settings.resolution",
                              "640x480")
+    # What the DEVICE is asked for. "mjpeg" (the default, every profile that
+    # exists today) is copied through untouched. Anything else (yuyv422 for
+    # a capture that offers no MJPEG at the wanted size on its current port,
+    # as some MS2130 HDMI sticks are reported to do on USB 3) makes ffmpeg
+    # ENCODE MJPEG on the daemon host's CPU, so the ring, the splitter and
+    # every reader downstream still see the same stream. Prefer a USB 2 port
+    # that offers MJPEG over paying for the encode.
+    INPUT_FORMAT = CFG.default("capabilities.video.settings.input_format",
+                               "mjpeg")
+    # A LEARNED NO-SIGNAL PICTURE. A capture behind a converter (VGA -> HDMI
+    # -> USB) need not stop sending frames when the source goes dark: the
+    # converter or the stick may draw its own "no signal" screen instead,
+    # which a still image makes "frozen" and an animated one makes "locked"
+    # -- both wrong about a machine that is off. A JPEG of that screen, taken
+    # with the source off, at this path on the daemon host, lets the watchdog
+    # call it what it is. Re-read whenever the file's mtime changes, so
+    # learning it needs no restart. None (the default) disables the check.
+    NOSIGNAL_REF = CFG.default("capabilities.video.settings.nosignal_ref",
+                               None)
+    # Mean absolute difference, 0-255, between 32x24 greyscale thumbnails of
+    # the newest frame and the reference, at or under which the frame IS the
+    # no-signal screen. A first guess until the real stick is measured:
+    # JPEG noise between two captures of one screen is a few units, a DOS
+    # screen against a flat or logo-only one is tens.
+    NOSIGNAL_TOLERANCE = float(CFG.default(
+        "capabilities.video.settings.nosignal_tolerance", 6.0))
     # 48 MB. 30 s at 30 fps is 900 frames: 13.5 MB of text console but 63 MB of
     # a dense screen, a 4.7x spread. A buffer sized in seconds has no fixed
     # cost and one sized in bytes has no fixed duration, so this is capped in
@@ -4678,6 +4704,9 @@ class VideoCapability(Capability):
         # ffmpeg (test_watchdogs_survive_one_pass).
         self._started = False
         self.usb_recover = None
+        # How far the newest frame was from the learned no-signal picture
+        # on the last watchdog pass (None: no reference, or not judged yet).
+        self.nosignal_distance = None
         self.last_frame_t = 0.0
         self.frames_total = 0
         self.state = "starting"
@@ -4809,6 +4838,12 @@ class VideoCapability(Capability):
         # class attribute happened to be baked in at import time.
         self.RESOLUTION = CFG.default("capabilities.video.settings.resolution",
                                       "640x480")
+        self.INPUT_FORMAT = CFG.default("capabilities.video.settings.input_format",
+                                        "mjpeg")
+        self.NOSIGNAL_REF = CFG.default("capabilities.video.settings.nosignal_ref",
+                                        None)
+        self.NOSIGNAL_TOLERANCE = float(CFG.default(
+            "capabilities.video.settings.nosignal_tolerance", 6.0))
         self.running = True
         self._started = True
         self._acquire()
@@ -4833,11 +4868,7 @@ class VideoCapability(Capability):
                 return True
             try:
                 self.proc = subprocess.Popen(
-                    ["ffmpeg", "-hide_banner", "-loglevel", "error",
-                     "-f", "v4l2", "-input_format", "mjpeg",
-                     "-video_size", self.RESOLUTION, "-framerate", "30",
-                     "-i", self.DEVICE,
-                     "-c:v", "copy", "-f", "mjpeg", "-"],
+                    self._ffmpeg_args(),
                     stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                     bufsize=0)
             except Exception as exc:
@@ -4872,6 +4903,124 @@ class VideoCapability(Capability):
     def _publish(self, kind, **kw):
         if self.bus is not None:
             self.bus.publish(kind, **kw)
+
+    # -- capture command and no-signal judgement -----------------------------
+
+    def _ffmpeg_args(self):
+        """The capture command. MJPEG from the device is copied through; any
+        other input format is encoded to MJPEG here, so what leaves ffmpeg is
+        the same concatenated-JPEG stream either way (see INPUT_FORMAT)."""
+        fmt = self.INPUT_FORMAT or "mjpeg"
+        args = ["ffmpeg", "-hide_banner", "-loglevel", "error",
+                "-f", "v4l2", "-input_format", fmt,
+                "-video_size", self.RESOLUTION, "-framerate", "30",
+                "-i", self.DEVICE]
+        if fmt == "mjpeg":
+            args += ["-c:v", "copy"]
+        else:
+            args += ["-c:v", "mjpeg", "-q:v", "4", "-pix_fmt", "yuvj422p"]
+        return args + ["-f", "mjpeg", "-"]
+
+    def _format_hint(self):
+        """A next step for the one capture fault with a known physical fix.
+
+        An MS2130-class HDMI stick on older firmware is reported to offer
+        MJPEG only on a USB 2 port and raw YUV only on USB 3 (not yet seen on
+        this rig). ffmpeg then refuses the requested input format, and its
+        own words name the format, not the port. None when nothing applies."""
+        err = (self.last_error or "").lower()
+        if not err or not any(k in err for k in (
+                "pixel format", "proper format", "not supported",
+                "invalid argument")):
+            return None
+        if (self.INPUT_FORMAT or "mjpeg") == "mjpeg":
+            return ("the device would not give MJPEG at %s on this port: "
+                    "move it to a USB 2 port, or set "
+                    "capabilities.video.settings.input_format: yuyv422 "
+                    "(encodes on the daemon host's CPU)" % self.RESOLUTION)
+        return ("the device would not give %s at %s: check "
+                "`v4l2-ctl -d %s --list-formats-ext`"
+                % (self.INPUT_FORMAT, self.RESOLUTION, self.DEVICE))
+
+    def _thumb(self, frame, where, keep=True):
+        """32x24 greyscale thumbnail of a JPEG as bytes, or None if it will
+        not decode. JPEG draft mode decodes at 1/8 scale, so one call per
+        watchdog pass is cheap. Counted like every other decode site (see
+        _decoded); `keep` False for the reference file, which is not a
+        captured frame and has no business in the bad-frame store.
+
+        Takes self.lock through _decoded: never call it with the lock held."""
+        try:
+            from PIL import Image
+            im = Image.open(io.BytesIO(frame))
+            im.draft("L", (max(1, im.size[0] // 8), max(1, im.size[1] // 8)))
+            out = im.convert("L").resize((32, 24)).tobytes()
+            self._decoded(where)
+            return out
+        except Exception as exc:
+            self._decoded(where, exc, frame=frame if keep else None)
+            return None
+
+    def _nosignal_ref_thumb(self):
+        """The learned no-signal thumbnail, re-read when the file changes.
+        None when not configured, absent or undecodable. Decodes, so it takes
+        self.lock: _state() reads the cache instead (_nosignal_ref_loaded)."""
+        path = self.NOSIGNAL_REF
+        if not path:
+            return None
+        try:
+            mtime = os.stat(path).st_mtime
+        except OSError:
+            self._nosig_cache = None
+            return None
+        cache = getattr(self, "_nosig_cache", None)
+        if cache is not None and cache[0] == (path, mtime):
+            return cache[1]
+        try:
+            with open(path, "rb") as fh:
+                thumb = self._thumb(fh.read(), "nosignal_ref", keep=False)
+        except OSError:
+            thumb = None
+        self._nosig_cache = ((path, mtime), thumb)
+        return thumb
+
+    def _nosignal_ref_loaded(self):
+        """Whether the last load of the reference produced a thumbnail. Reads
+        the cache only, so it is safe under self.lock; the watchdog refreshes
+        the cache every pass."""
+        cache = getattr(self, "_nosig_cache", None)
+        return bool(self.NOSIGNAL_REF) and cache is not None \
+            and cache[0][0] == self.NOSIGNAL_REF and cache[1] is not None
+
+    def _nosignal_distance(self, frame):
+        """Mean absolute difference between this frame and the learned
+        no-signal picture, or None if there is nothing to compare."""
+        ref = self._nosignal_ref_thumb()
+        if ref is None or frame is None:
+            return None
+        cur = self._thumb(frame, "nosignal")
+        if cur is None or len(cur) != len(ref):
+            return None
+        return sum(abs(a - b) for a, b in zip(cur, ref)) / float(len(ref))
+
+    def _classify(self, age, frozen, state, newest):
+        """The watchdog's one classifier, in order of what each outcome is
+        evidence of:
+          nosignal -- no bytes at all, or bytes that ARE the learned
+                      no-signal picture (see NOSIGNAL_REF)
+          frozen   -- bytes, but the same bytes: the source is repeating
+          locked   -- bytes that keep changing: a live picture
+        Returns (state, distance); distance is the no-signal match score
+        when one was computed, else None."""
+        if age is not None and age > self.NOSIGNAL_AFTER_S:
+            return "nosignal", None
+        if frozen is None:
+            return state, None   # not enough frames yet to judge
+        new = "frozen" if frozen else "locked"
+        dist = self._nosignal_distance(newest)
+        if dist is not None and dist <= self.NOSIGNAL_TOLERANCE:
+            return "nosignal", dist
+        return new, dist
 
     # -- the per-frame path -------------------------------------------------
 
@@ -5153,12 +5302,10 @@ class VideoCapability(Capability):
             #   nosignal -- no bytes at all
             #   frozen   -- bytes, but the same bytes: the source is repeating
             #   locked   -- bytes that keep changing: a live picture
-            if age is not None and age > self.NOSIGNAL_AFTER_S:
-                new = "nosignal"
-            elif frozen is None:
-                new = state          # not enough frames yet to judge
-            else:
-                new = "frozen" if frozen else "locked"
+            new, dist = self._classify(age, frozen, state,
+                                       recent[-1] if recent else None)
+            with self.lock:
+                self.nosignal_distance = dist
 
             # While the picture IS live, keep the newest frame as the last
             # known-good one. Cheap -- a reference copy, no decode -- and it
@@ -5186,7 +5333,9 @@ class VideoCapability(Capability):
                 with self.lock:
                     self.state = new
                 self._publish("video.%s" % new,
-                              last_frame_age_s=round(age, 2) if age else None)
+                              last_frame_age_s=round(age, 2) if age else None,
+                              nosignal_distance=(round(dist, 2)
+                                                 if dist is not None else None))
 
     # -- queries ------------------------------------------------------------
 
@@ -5867,6 +6016,20 @@ class VideoCapability(Capability):
                     # Whether "frozen" (below) is trustworthy evidence of no
                     # signal for THIS source -- see start()'s own comment.
                     "analog": self.ANALOG,
+                    "input_format": self.INPUT_FORMAT,
+                    # The learned no-signal picture (see NOSIGNAL_REF): where
+                    # it is, whether it loaded, and how far the newest frame
+                    # was from it on the last watchdog pass.
+                    "nosignal_ref": {
+                        "path": self.NOSIGNAL_REF,
+                        "loaded": self._nosignal_ref_loaded(),
+                        "tolerance": self.NOSIGNAL_TOLERANCE,
+                        "distance": (None if self.nosignal_distance is None
+                                     else round(self.nosignal_distance, 2)),
+                    },
+                    # A next step when the capture will not open in the
+                    # asked-for format (see _format_hint).
+                    "hint": self._format_hint(),
                     "pinned": bool(self.pin_holders),
                     # Frames that would not decode. Zero is a real answer here
                     # and an interesting one: it says the capture pipe has

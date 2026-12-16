@@ -17368,3 +17368,142 @@ def test_dinspect_xms_and_ems_lines_land_in_fields_and_both_kvm_panels():
         body = m.group(1) if m else ""
         for key in ("XMS Memory", "EMS Memory"):
             check("%s renders %s" % (page, key), "'%s']" % key in body)
+
+
+def test_capture_input_format_and_learned_nosignal_picture():
+    """Preparing for the VGA -> HDMI converter + MS2130 stick (lab
+    01M9Z0DHT9, 2026-12-16). Three settings, all off by default:
+
+    - input_format: MJPEG is copied through as before; anything else is
+      encoded to MJPEG, so every reader downstream still gets JPEGs.
+    - nosignal_ref: a converter chain draws its own "no signal" screen with
+      the source off, which the old classifier calls frozen or locked. A
+      learned picture of that screen makes it nosignal.
+    - a hint when the device refuses MJPEG on its port (move it to USB 2).
+    """
+    print("\ncapture input format and learned no-signal picture")
+    import io
+    import os
+    import tempfile
+    from PIL import Image, ImageDraw
+
+    def jpeg(draw_fn, size=(640, 480)):
+        im = Image.new("RGB", size, (0, 0, 0))
+        draw_fn(ImageDraw.Draw(im))
+        b = io.BytesIO()
+        im.save(b, "JPEG", quality=90)
+        return b.getvalue()
+
+    # A converter's no-signal screen: flat blue with a centred box.
+    def nosig(d):
+        d.rectangle((0, 0, 640, 480), fill=(0, 0, 160))
+        d.rectangle((220, 200, 420, 280), fill=(230, 230, 230))
+
+    # A DOS-ish screen: grey text rows on black.
+    def dos(d):
+        for row in range(0, 25):
+            for col in range(0, 80, 3):
+                d.rectangle((col * 8, row * 19 + 4, col * 8 + 14, row * 19 + 14),
+                            fill=(170, 170, 170))
+
+    ref_jpeg = jpeg(nosig)
+    nosig_again = jpeg(nosig)        # a second capture of the same screen
+    dos_jpeg = jpeg(dos)
+
+    # 1. ffmpeg arguments.
+    v = vcctrld.VideoCapability(None, vcctrld.Bus())
+    args = v._ffmpeg_args()
+    check("default input format is mjpeg, copied through",
+          args[args.index("-input_format") + 1] == "mjpeg"
+          and args[args.index("-c:v") + 1] == "copy", args)
+    v.INPUT_FORMAT = "yuyv422"
+    args = v._ffmpeg_args()
+    check("yuyv422 is asked of the device and encoded to MJPEG",
+          args[args.index("-input_format") + 1] == "yuyv422"
+          and args[args.index("-c:v") + 1] == "mjpeg"
+          and args[-3:] == ["-f", "mjpeg", "-"], args)
+
+    # 2. Without a reference, the classifier is exactly the old one.
+    v = vcctrld.VideoCapability(None, vcctrld.Bus())
+    check("no reference: frames that keep changing are locked",
+          v._classify(0.1, False, "starting", ref_jpeg) == ("locked", None))
+    check("no reference: identical frames are frozen",
+          v._classify(0.1, True, "locked", ref_jpeg) == ("frozen", None))
+    check("no reference: no bytes for long enough is nosignal",
+          v._classify(v.NOSIGNAL_AFTER_S + 1, False, "locked", ref_jpeg)
+          == ("nosignal", None))
+    check("no reference: too few frames keeps the state",
+          v._classify(0.1, None, "starting", ref_jpeg) == ("starting", None))
+
+    # 3. With a reference.
+    d = tempfile.mkdtemp(prefix="nosigref")
+    path = os.path.join(d, "nosignal.jpg")
+    with open(path, "wb") as fh:
+        fh.write(ref_jpeg)
+    v.NOSIGNAL_REF = path
+    state, dist = v._classify(0.1, False, "locked", nosig_again)
+    check("the converter's no-signal screen is nosignal even while it changes",
+          state == "nosignal" and dist is not None
+          and dist <= v.NOSIGNAL_TOLERANCE, (state, dist))
+    state, dist = v._classify(0.1, True, "locked", nosig_again)
+    check("and while it is byte-identical", state == "nosignal", state)
+    # _state() holds the capability's (non-reentrant) lock: it must read the
+    # reference from the cache, never decode it. A deadlock here hangs the
+    # test, which the thread join turns into a failure.
+    # Touch the file first: a cache hit never decodes, so only a changed
+    # file shows the deadlock (the control run of this check passed until
+    # this was added).
+    import threading
+    st0 = os.stat(path)
+    os.utime(path, (st0.st_atime, st0.st_mtime + 2))
+    got = []
+    t = threading.Thread(target=lambda: got.append(v._state()), daemon=True)
+    t.start()
+    t.join(timeout=5)
+    check("state answers while a reference is configured (no deadlock)",
+          bool(got), "state() did not return in 5 s")
+    if not got:
+        return   # the lock is held for good; every later call would hang
+    check("and reports the reference as loaded",
+          bool(got) and got[0]["nosignal_ref"]["loaded"] is True,
+          got[0]["nosignal_ref"] if got else None)
+    state, dist = v._classify(0.1, False, "nosignal", dos_jpeg)
+    check("a DOS screen is still locked, and far from the reference",
+          state == "locked" and dist > 4 * v.NOSIGNAL_TOLERANCE, (state, dist))
+    state, _ = v._classify(0.1, False, "locked", b"not a jpeg")
+    check("an undecodable frame falls back to the old verdict",
+          state == "locked", state)
+
+    # The reference is re-read when the file changes: learning it again
+    # needs no restart.
+    with open(path, "wb") as fh:
+        fh.write(dos_jpeg)
+    st = os.stat(path)
+    os.utime(path, (st.st_atime, st.st_mtime + 5))
+    state, _ = v._classify(0.1, False, "locked", dos_jpeg)
+    check("a re-learned reference takes effect without a restart",
+          state == "nosignal", state)
+    os.remove(path)
+    state, _ = v._classify(0.1, False, "locked", dos_jpeg)
+    check("a missing reference file disables the check",
+          state == "locked", state)
+
+    # 4. The port hint.
+    v = vcctrld.VideoCapability(None, vcctrld.Bus())
+    check("no error, no hint", v._format_hint() is None)
+    v.last_error = ("[video4linux2,v4l2 @ 0x55] Cannot find a proper format "
+                    "for codec 'mjpeg' (id 7), pixel format 'none' (id -1)")
+    hint = v._format_hint() or ""
+    check("MJPEG refused: the hint names USB 2 and input_format",
+          "USB 2" in hint and "input_format" in hint, hint)
+    v.last_error = "Cannot open video device /dev/video9: No such file"
+    check("a missing device gets no format hint", v._format_hint() is None)
+
+    # 5. The state reports all of it.
+    v = vcctrld.VideoCapability(None, vcctrld.Bus())
+    st = v._state()
+    check("state carries input_format, nosignal_ref and hint",
+          st.get("input_format") == "mjpeg"
+          and isinstance(st.get("nosignal_ref"), dict)
+          and st["nosignal_ref"].get("loaded") is False
+          and "hint" in st, st)
