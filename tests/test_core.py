@@ -17320,3 +17320,51 @@ def test_a_hidden_tab_closes_its_picture_streams():
           fb.index("img.onerror = null") < fb.index("img.src = ''"), fb)
     check("audio is not touched (it has its own bounded socket)",
           "aws" not in fb and "ac." not in fb, fb)
+
+
+def test_dinspect_xms_and_ems_lines_land_in_fields_and_both_kvm_panels():
+    """dinspect ef039d9 added "XMS Memory" and "EMS Memory" lines (asked for
+    in the 2026-12-16 Gateway inventory: MEM showed 43,556K XMS free and no
+    EMS, and dinspect had no line for either). A label missing from
+    KNOWN_FIELDS lands in `other`, and a label missing from either KVM
+    panel's hardcoded list renders nothing -- both happened once with
+    "Video Chipset" (see the vcctrl-dinspect-sysinfo skill), so all three
+    places are pinned here."""
+    import re
+    import sys as _sys
+    print("\ndinspect XMS/EMS lines: parser and both KVM panels")
+    _sys.path.insert(0, os.path.join(HERE, os.pardir, "daemon"))
+    import vcsysinfo
+    report = "\n".join((
+        "OS: MS-DOS 6.22",
+        "CPU: Intel 486DX2",
+        "L1 Cache: 8 KB",
+        "Ext. Memory: 48128 KB",
+        "XMS Memory: 43556 KB free, largest 43556 KB (XMS v3.00)",
+        "EMS Memory: none (driver has no EMS pages)",
+        "Video Chipset: ATI Mach64 CT (264CT) (PCI)",
+        "Sound SB DSP: DSP v2.01",
+        "Disk C: 1724128/1967296 KB (12% free)",
+    )) + "\n"
+    got = vcsysinfo.parse_dinspect_report(report)
+    f = got["fields"]
+    check("XMS Memory is a known field",
+          f.get("XMS Memory") == "43556 KB free, largest 43556 KB (XMS v3.00)", f)
+    check("EMS Memory is a known field",
+          f.get("EMS Memory") == "none (driver has no EMS pages)", f)
+    check("neither lands in other",
+          "XMS Memory" not in got["other"] and "EMS Memory" not in got["other"],
+          got["other"])
+    check("the disk line still goes to other", "Disk C" in got["other"],
+          got["other"])
+    for page in ("kvm.html", "kvm-ro.html"):
+        src = open(os.path.join(HERE, os.pardir, "daemon", page),
+                   encoding="utf-8").read()
+        # kvm.html titles the group "DOS System (dinspect)", kvm-ro.html
+        # plain "DOS System".
+        m = re.search(r"g\('DOS System(?: \(dinspect\))?'\);(.*?)kv\('read from'",
+                      src, re.S)
+        check("%s has the DOS System panel" % page, m is not None)
+        body = m.group(1) if m else ""
+        for key in ("XMS Memory", "EMS Memory"):
+            check("%s renders %s" % (page, key), "'%s']" % key in body)

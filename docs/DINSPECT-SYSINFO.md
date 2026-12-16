@@ -118,6 +118,60 @@ every one of the 20 lines above under a known label in `fields`, and
 by running the parser against this file directly, not inferred from the
 code.
 
+## 2026-12-16: dinspect ef039d9 on the 486DX2-66
+
+A live run of the then-vendored d92f000 (read off the screen through the
+room camera, since the VGA stick was not detected) found five misreads
+against `MEM` and the PicoGUS boot banner: `DSP v2.1` for DSP 2.01,
+`ATI (device 4354)` with no chip name or bus, `L1 Cache: UNKNOWN` on a
+CPUID 486, no XMS or EMS line at all, and a README that called the disk
+line free/total when it is used/total. dinspect ef039d9 fixes them;
+`vendor/dinspect.exe` is that build (33,520 bytes, sha256
+`53a7742b52a62b4ef13cae712e03471b0e0d1ee4070b1ac818617053c7616fa0`).
+
+`file_scan` with it on the Gateway (PGSB, EMM386 NOEMS, Mach64 215CT with
+UniVBE 6.70) returned `C:\XFER\OUT\SYSINFO.TXT`, 723 bytes, sha256
+`b6f5d511e8a8463fb22a1911ee1d115dc65a1f1911f0c9fd6464ed2e4db7f1af`:
+
+```
+OS: MS DOS 6.22
+Shell: C:\DOS\COMMAND.COM
+CPU: Intel 486DX2
+CPU Speed: ~66 MHz
+CPU Features: FPU
+Floating Point Unit: YES
+L1 Cache: 8 KB
+L2 Cache: UNKNOWN
+Base Memory: 640 KB
+Ext. Memory: 48128 KB
+XMS Memory: 43556 KB free, largest 43556 KB (XMS v3.00)
+EMS Memory: none (driver has no EMS pages)
+Video: Universal VESA VBE 6.70 (VBE 3.0)
+Video Chipset: ATI Mach64 CT (264CT) (PCI)
+Video Memory: 2 MB
+Sound BLASTER: A220 I7 D3 P330 T3 (Sound Blaster 2.0)
+Sound OPL: OPL2/3
+Sound SB DSP: DSP v2.01
+Sound MPU-401: YES
+PicoGUS: SB mode (PicoGUS 2, protocol v4)
+Network Packet Driver: not detected
+Network IP Config: not configured (MTCPCFG not set)
+Floppy drives: 1
+Disk C: 1724160/1967296 KB (12% free)
+```
+
+`XMS Memory` matches `MEM`'s 43,556K free XMS on the same boot. The CPU
+line is CPUID family 4 model 3, so this is the 486DX2, not the Pentium
+OverDrive the September runs used. The two new labels are in
+`KNOWN_FIELDS` and in both KVM pages' DOS System list; the parser puts
+all 23 non-disk lines of this file in `fields` (checked by running it on
+this file). Until the daemon on the Pi is redeployed, the running parser
+still files `XMS Memory` and `EMS Memory` under `other`.
+
+Not fixed: `Sound OPL` still reads `OPL2/3` (the probe cannot tell them
+apart, and under the PicoGUS's emulated OPL the right answer was not
+checked), and L2 stays UNKNOWN (motherboard cache, no CPUID leaf).
+
 ## Open
 
 - No repeated runs, so no repeatability figure for the 161s total or any
