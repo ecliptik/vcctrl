@@ -138,7 +138,7 @@ margin.
 `PICOGUS-CONSOLIDATION.md`.
 
 **`CAPTURE-SWAP.md`** — replacing the MS2109 VGA stick with a LINDY 38284
-VGA→HDMI converter and an MS2130 HDMI stick (ordered 2026-12-16): the new
+VGA→HDMI converter and an MS2130 HDMI stick (chosen 2026-12-16, not yet ordered): the new
 capture settings, the arrival steps, and the mode-lock results that decide
 whether the parts are kept.
 
