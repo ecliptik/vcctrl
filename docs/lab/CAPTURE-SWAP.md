@@ -13,7 +13,7 @@ The MacroSilicon MS2109 VGA stick (`534d:2109`, by-id
 70 Hz, which is why the DOS console is forced into mode 12h. It is unplugged
 as of 2026-12-16; only the Innomaker webcam is on the Pi.
 
-The owner ordered, as a returnable test (lab 01M9Z0DHT9):
+The owner chose, as a returnable test (lab 01M9Z0DHT9; not yet ordered as of 2026-12-16 16:30 UTC):
 
 - **LINDY 38284** VGA + audio → HDMI converter (AG02EX chip). A user report
   says 720x400@70 "works perfectly". It is not documented to buffer frames,
