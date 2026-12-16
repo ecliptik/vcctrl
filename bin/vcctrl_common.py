@@ -795,15 +795,62 @@ def _screen_text():
     command is affordable at all.
     """
     try:
-        import importlib.util
-        from PIL import Image
-        import pytesseract
         shot, _ = grab("cmdcheck")
         if shot is None:
             return None
+        return read_screen(shot)
+    except Exception:
+        return None
+
+
+# The video card's own 8x16 font (dump it with tools/fontdump on the target),
+# or the IBM VGA ROM font when unset. See common/vcscreentext.py.
+SCREEN_FONT_ENV = "VCCTRL_SCREEN_FONT"
+
+
+def read_screen(shot):
+    """The text on a captured DOS screen: matched against the video BIOS's
+    font when EVERY inked cell matches exactly (common/vcscreentext), else
+    tesseract as before.
+
+    The font read is taken only when nothing on the screen was left unsure,
+    so every caller that is fine with tesseract today keeps getting what it
+    got until a font that matches the installed card is in place -- and then
+    gets the exact characters, 0 and O and 8 and B included. Returns None
+    when neither can read it.
+    """
+    try:
+        st = _screentext_module()
+        kw = {}
+        font = os.environ.get(SCREEN_FONT_ENV)
+        if font:
+            kw["font_path"] = font
+        r = st.read(shot, **kw)
+        if r.get("ok") and r.get("score", 0) >= 1.0:
+            return r["text"] + "\n"
+    except Exception:
+        pass
+    try:
+        from PIL import Image
+        import pytesseract
         return pytesseract.image_to_string(Image.open(shot))
     except Exception:
         return None
+
+
+def _screentext_module():
+    """common/vcscreentext, loaded by path: bin/ and common/ are siblings in
+    the repo and in the deployed tree, and neither is a package."""
+    import importlib.util
+    mod = sys.modules.get("vcscreentext")
+    if mod is not None:
+        return mod
+    path = os.path.join(HERE, os.pardir, "common", "vcscreentext.py")
+    spec = importlib.util.spec_from_file_location("vcscreentext", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    sys.modules["vcscreentext"] = mod
+    return mod
 
 
 def _ocr_norm(s):

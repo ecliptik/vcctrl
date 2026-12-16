@@ -17507,3 +17507,161 @@ def test_capture_input_format_and_learned_nosignal_picture():
           and isinstance(st.get("nosignal_ref"), dict)
           and st["nosignal_ref"].get("loaded") is False
           and "hint" in st, st)
+
+
+def _load_screentext():
+    import importlib.util as _ilu
+    path = os.path.join(HERE, os.pardir, "common", "vcscreentext.py")
+    spec = _ilu.spec_from_file_location("vcscreentext_t", path)
+    mod = _ilu.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _render_text(st, lines, size=(640, 480), cell=(8, 16), origin=(0, 0),
+                 fg=170, bg=0, nine=False, inverse_rows=(), quality=80,
+                 noise=6, seed=7):
+    """Draw `lines` with the IBM VGA font the way a VGA card would, then
+    put it through what the capture does: an offset grid, noise, JPEG."""
+    import io
+    import random
+    from PIL import Image
+    font = open(st.DEFAULT_FONT, "rb").read()
+    w, h = size
+    im = Image.new("L", size, bg)
+    px = im.load()
+    cw = 9 if nine else cell[0]
+    for r, line in enumerate(lines):
+        inv = r in inverse_rows
+        for c, ch in enumerate(line):
+            code = ch.encode("cp437")[0]
+            for gy in range(16):
+                row = font[code * 16 + gy]
+                for gx in range(cw):
+                    if gx < 8:
+                        on = (row >> (7 - gx)) & 1
+                    else:   # the 9th dot: copy of the 8th for line drawing
+                        on = ((row & 1) if 0xC0 <= code <= 0xDF else 0)
+                    if inv:
+                        on = 1 - on
+                    x, y = origin[0] + c * cw + gx, origin[1] + r * 16 + gy
+                    if 0 <= x < w and 0 <= y < h:
+                        px[x, y] = fg if on else bg
+    rnd = random.Random(seed)
+    for y in range(h):
+        for x in range(w):
+            px[x, y] = max(0, min(255, px[x, y] + rnd.randint(-noise, noise)))
+    b = io.BytesIO()
+    im.convert("RGB").save(b, "JPEG", quality=quality)
+    return b.getvalue()
+
+
+def test_screentext_reads_a_dos_screen_by_its_font():
+    """common/vcscreentext reads DOS text by matching the BIOS font
+    (owner's choice 2026-12-16, after reviewing espkvm). The contract that
+    matters most is PRECISION: a cell it cannot match exactly is UNSURE,
+    never another character, and a screen in a different card's font is
+    refused with a reason that says to dump that card's font."""
+    print("\nscreen text by font matching")
+    try:
+        import numpy  # noqa: F401
+    except ImportError:
+        print("  SKIP  numpy not installed")
+        return
+    st = _load_screentext()
+
+    # 1. Mode 12h as this console runs it: 80x30 at 640x480, grid landed
+    #    14 lines low (what the MS2109 stick did), noisy JPEG.
+    lines = ['C:\\>FIND /I /C "THRASH_CENTRE" C:\\DOSKUTSU\\CLRENV.BAT',
+             r"---------- C:\DOSKUTSU\CLRENV.BAT",
+             "count: 2   Il1| 0O8B 5S Z2 [](){}",
+             "",
+             r"C:\>VCGET 0123456789 ~`'"]
+    r = st.read(_render_text(st, lines, origin=(1, 14)))
+    check("mode 12h text reads", r["ok"], r["reason"])
+    check("and reads exactly, digits and look-alikes included",
+          r["lines"] == lines, r["lines"])
+    # Within a pixel: the per-cell shifts absorb one, so an origin one off
+    # still reads exactly and scores the same.
+    check("the grid offset is found (to a pixel)", r["layout"]
+          and abs(r["layout"]["dy"] - 14) <= 1
+          and abs(r["layout"]["dx"] - 1) <= 1, r["layout"])
+
+    # 2. A highlighted (inverse video) row reads too.
+    lines2 = ["Microsoft MS-DOS 6.22 Startup Menu", "",
+              "1. PGSB  sound blaster mode", "2. NET   packet driver"]
+    r = st.read(_render_text(st, lines2, inverse_rows=(2,)))
+    got = r["lines"][2] if len(r["lines"]) > 2 else None
+    check("an inverse-video row reads",
+          r["ok"] and got is not None and got.startswith("1. PGSB"),
+          (r["reason"], got))
+
+    # 3. Mode 03h at 720x400: 9-dot cells, 80x25.
+    r = st.read(_render_text(st, lines, size=(720, 400), nine=True))
+    check("mode 03h at 720x400 (9-dot cells) reads exactly",
+          r["ok"] and r["lines"] == lines and r["layout"]["rows"] == 25,
+          (r["reason"], r["layout"]))
+
+    # 4. Refusals.
+    import io
+    import random
+    from PIL import Image
+    b = io.BytesIO()
+    Image.new("RGB", (640, 480), (0, 0, 0)).save(b, "JPEG")
+    r = st.read(b.getvalue())
+    check("a black frame is refused, not read as an empty screen",
+          not r["ok"] and r["text"] is None, r["reason"])
+    rnd = random.Random(1)
+    noise = Image.new("L", (640, 480))
+    noise.putdata([rnd.randint(0, 255) for _ in range(640 * 480)])
+    b = io.BytesIO()
+    noise.convert("RGB").save(b, "JPEG")
+    r = st.read(b.getvalue())
+    check("a graphics/noise frame is refused", not r["ok"], r["score"])
+
+    # 5. A REAL capture in another card's font (tests/fixtures, MS2109,
+    #    an earlier card's BIOS): refused, with the font hint, and every
+    #    character it did read is right.
+    fx = os.path.join(HERE, "fixtures", "find-count-psm3-drops-it.jpg")
+    truth = [r'C:\>FIND /I /C "THRASH_CENTRE" C:\DOSKUTSU\CLRENV.BAT',
+             r"---------- C:\DOSKUTSU\CLRENV.BAT", "count: 2", "", "C:\\>"]
+    r = st.read(fx)
+    check("a screen in a different font is refused", not r["ok"], r["score"])
+    check("and the reason says to dump this card's font",
+          "tools/fontdump" in (r["reason"] or ""), r["reason"])
+    wrong = []
+    for row, (got, want) in enumerate(zip(r["lines"], truth)):
+        for col, ch in enumerate(got):
+            if ch in (" ", st.UNSURE):
+                continue
+            if col >= len(want) or want[col] != ch:
+                wrong.append((row, col, ch))
+    read_chars = sum(1 for got in r["lines"] for ch in got
+                     if ch not in (" ", st.UNSURE))
+    check("every character it read off the real frame is right",
+          not wrong and read_chars >= 40, (wrong, read_chars))
+
+    # 6. The client's read_screen takes the font read only when every inked
+    #    cell matched, and otherwise falls back to tesseract (None here if
+    #    tesseract is absent -- the point is that the refused font read is
+    #    not what comes back).
+    import tempfile
+    common = _load("bin/vcctrl_common.py", "vcc_common_st")
+    d = tempfile.mkdtemp(prefix="screentext")
+    clean = os.path.join(d, "clean.jpg")
+    with open(clean, "wb") as fh:
+        fh.write(_render_text(st, lines, origin=(1, 14)))
+    got = common.read_screen(clean)
+    check("read_screen returns the exact font read for a clean screen",
+          got == "\n".join(lines) + "\n", got)
+    got = common.read_screen(fx)
+    check("read_screen does not return a refused font read",
+          got is None or st.UNSURE not in got, got)
+
+    # 7. Without numpy it says so, so callers can fall back to OCR.
+    def _no_numpy():
+        raise ImportError("no numpy")
+    st._np = _no_numpy
+    r = st.read(fx)
+    check("without numpy: refused with the reason",
+          not r["ok"] and "numpy" in r["reason"], r["reason"])

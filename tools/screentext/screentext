@@ -1,0 +1,40 @@
+#!/usr/bin/env python3
+"""Read a captured DOS screen by matching the video BIOS's font.
+
+  tools/screentext/screentext FRAME.jpg [--font FONT16.BIN] [--json]
+
+Prints the lines, then the score and layout, or the reason it refused.
+UNSURE cells print as U+FFFD. Use it to check a font dumped with
+tools/fontdump against a frame from the same card: a matching font reads
+every inked cell.
+"""
+import argparse
+import importlib.util
+import json
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+spec = importlib.util.spec_from_file_location(
+    "vcscreentext",
+    os.path.join(HERE, os.pardir, os.pardir, "common", "vcscreentext.py"))
+st = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(st)
+
+ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+ap.add_argument("frame")
+ap.add_argument("--font", default=os.environ.get("VCCTRL_SCREEN_FONT",
+                                                 st.DEFAULT_FONT))
+ap.add_argument("--json", action="store_true")
+a = ap.parse_args()
+r = st.read(a.frame, font_path=a.font)
+if a.json:
+    json.dump(r, sys.stdout, ensure_ascii=False, indent=1)
+    print()
+else:
+    for line in r["lines"]:
+        print(line)
+    print("--- ok=%s score=%s layout=%s" % (r["ok"], r["score"], r["layout"]))
+    if r["reason"]:
+        print("--- " + r["reason"])
+sys.exit(0 if r["ok"] else 1)
