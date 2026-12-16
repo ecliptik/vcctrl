@@ -265,6 +265,10 @@ One line each; each one has cost a session time before.
   mix them up.
 - **Restarting vcctrld takes about 90 s.** The capture ffmpeg child ignores
   SIGTERM and systemd waits out its stop timeout. That is not a hang.
+- **After a 512x384 UniVBE program exits on the Mach64, the monitor can stay
+  dark for 5+ minutes** while DOS carries on (sdlports, DOSKUTSU FR1,
+  2026-12-16: the batch ran FONTDUMP and got back to the prompt unseen). A
+  dark frame after such a run is not a hang; check progress another way.
 - **The daemon host has no internet route.** Fetch packages and files on the
   control host and copy them over; anything needed at the bench must already
   be on it.
