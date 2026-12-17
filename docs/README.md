@@ -142,6 +142,10 @@ VGA→HDMI converter and an MS2130 HDMI stick (ordered 2026-12-16): the new
 capture settings, the arrival steps, and the mode-lock results that decide
 whether the parts are kept.
 
+**`CPU-SWAP-POD83.md`** — putting the Pentium OverDrive 83 back after
+DOSKUTSU FR3: the power-on, boot, dinspect rescan and typing-pace checks,
+what each reading should say, and what to do if it fails to POST.
+
 ## History
 
 **`ORIGINAL-PLAN.md`** (in `docs/history/`) — the pre-build design document,

@@ -172,6 +172,18 @@ Not fixed: `Sound OPL` still reads `OPL2/3` (the probe cannot tell them
 apart, and under the PicoGUS's emulated OPL the right answer was not
 checked), and L2 stays UNKNOWN (motherboard cache, no CPUID leaf).
 
+## 2026-12-17: dinspect 9c926c4 for the OverDrive
+
+A P5-core Pentium, the OverDrive for 486 included, reports max CPUID leaf
+1, so its L1 read UNKNOWN as the 486's did. dinspect 9c926c4 takes it from
+the model (16 KB for a Pentium, 32 KB for the OverDrive and the Pentium
+MMX, code + data). `vendor/dinspect.exe` is that build (33,568 bytes,
+sha256 `f37daaaf1d37c7ec606029f51c0290c4356118f683df959b523e6041ab4bcb52`);
+no field label changed, so `KNOWN_FIELDS` and the KVM pages need nothing.
+DOSBox-X read 16 / 32 / 8 KB as `pentium` / `pentium_mmx` / `486`; it
+can't present the OverDrive's model 3, so that row waits for the rig scan
+in `docs/lab/CPU-SWAP-POD83.md`. The card still holds ef039d9 until then.
+
 ## Open
 
 - No repeated runs, so no repeatability figure for the 161s total or any
