@@ -17675,6 +17675,34 @@ def test_screentext_reads_a_dos_screen_by_its_font():
     check("read_screen does not return a refused font read",
           got is None or st.UNSURE not in got, got)
 
+    # 6b. On a refused font read it falls back to tesseract with the caller's
+    #     page mode (a stub stands in for pytesseract), and the harness reads
+    #     the screen only through read_screen, never tesseract directly.
+    import types
+    seen = []
+    stub = types.ModuleType("pytesseract")
+    stub.image_to_string = lambda img, config="": seen.append(config) or "TESS"
+    saved = sys.modules.get("pytesseract")
+    sys.modules["pytesseract"] = stub
+    os.environ[common.SCREEN_FONT_ENV] = st.DEFAULT_FONT
+    try:
+        got = common.read_screen(fx, psm=6)
+        got_default = common.read_screen(fx)
+    finally:
+        del os.environ[common.SCREEN_FONT_ENV]
+        if saved is None:
+            del sys.modules["pytesseract"]
+        else:
+            sys.modules["pytesseract"] = saved
+    check("refused font read falls back to tesseract with --psm 6",
+          got == "TESS" and seen[:1] == ["--psm 6"], (got, seen))
+    check("no psm: tesseract's default page mode, as before",
+          got_default == "TESS" and seen[1:2] == [""], (got_default, seen))
+    for name in ("harness/vcctrl-cell", "harness/vcctrl-collect"):
+        src = open(os.path.join(HERE, os.pardir, name)).read()
+        check("%s reads the screen through read_screen only" % name,
+              "pytesseract" not in src and "read_screen(" in src, name)
+
     # 7. Without numpy it says so, so callers can fall back to OCR.
     def _no_numpy():
         raise ImportError("no numpy")

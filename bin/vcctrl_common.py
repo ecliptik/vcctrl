@@ -808,10 +808,12 @@ def _screen_text():
 SCREEN_FONT_ENV = "VCCTRL_SCREEN_FONT"
 
 
-def read_screen(shot):
+def read_screen(shot, psm=None):
     """The text on a captured DOS screen: matched against the video BIOS's
     font when EVERY inked cell matches exactly (common/vcscreentext), else
-    tesseract as before.
+    tesseract as before. `psm` is passed to tesseract as its page
+    segmentation mode (see harness/vcctrl-cell's read_env_text_raw for why
+    6 matters); the font read has no layout analysis to tune.
 
     The font read is taken only when nothing on the screen was left unsure,
     so every caller that is fine with tesseract today keeps getting what it
@@ -832,7 +834,8 @@ def read_screen(shot):
     try:
         from PIL import Image
         import pytesseract
-        return pytesseract.image_to_string(Image.open(shot))
+        cfg = ("--psm %d" % psm) if psm else ""
+        return pytesseract.image_to_string(Image.open(shot), config=cfg)
     except Exception:
         return None
 

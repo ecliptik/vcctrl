@@ -109,7 +109,8 @@ sys.path.insert(0, BIN)
 sys.path.insert(0, HERE)
 from vcctrl_common import (  # noqa: E402
     vc, at_prompt, wait_for_prompt, set_lock_owner, get_lock_owner,
-    wait_video_locked, load_profile, target_env_name, default_incoming)
+    wait_video_locked, load_profile, target_env_name, default_incoming,
+    read_screen)
 
 _l = SourceFileLoader("sw", os.path.join(HERE, "vcctrl-sweep"))
 _s = importlib.util.spec_from_loader("sw", _l)
@@ -269,13 +270,9 @@ def read_env_text_raw(psm=None):
     shot, _ = grab("cell-env-recheck")
     if shot is None:
         return None, None
-    try:
-        from PIL import Image
-        import pytesseract
-        cfg = ("--psm %d" % psm) if psm else ""
-        return shot, pytesseract.image_to_string(Image.open(shot), config=cfg)
-    except Exception:
-        return shot, None
+    # read_screen: the card's own font when it reads every cell exactly
+    # (no psm needed then), else tesseract with this psm, as before.
+    return shot, read_screen(shot, psm=psm)
 
 
 def read_env_text():
@@ -290,12 +287,7 @@ def read_env_text():
     shot, _ = grab("cell-env")
     if shot is None:
         return None, None
-    try:
-        from PIL import Image
-        import pytesseract
-        return shot, pytesseract.image_to_string(Image.open(shot))
-    except Exception:
-        return shot, None
+    return shot, read_screen(shot)
 
 
 # WHAT IS FITTED, AS A DECLARATION -- NEVER AS A READING.

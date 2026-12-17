@@ -74,7 +74,7 @@ sys.path.insert(0, HERE)
 from vcctrl_common import (  # noqa: E402
     vc, vc_json, cfg_get, leds, wait_led, at_prompt, wait_for_prompt,
     arm_leds, ensure_powered, spam_menu, flush_input_line, MENU_MAX_KEYS,
-    KBD_BUFFER_KEYS, load_profile, default_incoming)
+    KBD_BUFFER_KEYS, load_profile, default_incoming, read_screen)
 
 # grab() comes from the sweep runner rather than being copied. Since the KVM
 # daemon took ownership of /dev/video0 this is a read of its frame ring, so a
@@ -242,8 +242,7 @@ def verify_profile(name, tries=3):
     the capture path at all.
     """
     try:
-        from PIL import Image
-        import pytesseract
+        import PIL  # noqa: F401  (both readers need it)
     except ImportError:
         print("  NO OCR installed -- cannot read the banner.")
         return None
@@ -251,11 +250,16 @@ def verify_profile(name, tries=3):
     for i in range(tries):
         shot, _ = grab("profile-check")
         if shot is not None:
-            looked = True
-            text = pytesseract.image_to_string(Image.open(shot)).upper()
-            if "[%s]" % name in text or "%s] READY" % name in text:
-                print("  profile verified: [%s] banner on screen" % name)
-                return True
+            # The card's font when it reads every cell, else tesseract.
+            # None means neither could read it: no screen was read, so no
+            # claim about the banner either.
+            raw = read_screen(shot)
+            if raw is not None:
+                looked = True
+                text = raw.upper()
+                if "[%s]" % name in text or "%s] READY" % name in text:
+                    print("  profile verified: [%s] banner on screen" % name)
+                    return True
         if i + 1 < tries:
             time.sleep(3)
     if not looked:
