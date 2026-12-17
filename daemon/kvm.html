@@ -7247,6 +7247,18 @@ $('msdbtn').onclick = () => openPop('msd');
 // poll so a profile switch (modernpc <-> gateway2000) hides/shows this
 // without a reload. gateway2000 explicitly sets capabilities.msd.backend:
 // none (vcctrl.yaml's own comment on why "explicit" matters here).
+// The camera's default-on (see showCamera) must not leave an empty corner
+// box on a rig with no camera: with no choice stored, a camera the daemon
+// reports as not configured turns the view off. A stored choice stands.
+function showCameraAvailable(caps) {
+  const c = (caps || {}).camera;
+  if (!c || c.configured !== false || !showCamera) return;
+  if (localStorage.getItem('vcctrl.camera') !== null) return;
+  showCamera = false;
+  $('opt-camera').checked = false;
+  applyCameraVisibility();
+}
+
 function showMsdAvailable(caps) {
   const c = (caps || {}).msd;
   const on = !!(c && c.configured);
@@ -8495,6 +8507,7 @@ async function pollState() {
   showTitle(j.board, j.profile);
   showFiles(j.files);
   showMsdAvailable(j.caps);
+  showCameraAvailable(j.caps);
   showAudioDevice(j.audio);
   noteSourceRate(j.video);
   noteWsRate(j.ws);
@@ -9454,7 +9467,11 @@ if (!ZOOMS.includes(zoomMode)) zoomMode = 'fit';
 // and belongs in the same "read before the function that needs it" spot,
 // not consolidated at the very top with BUILD/LAMP_ATTESTS, which start-up
 // code needs before applyZoom exists at all.
-let showCamera = localStorage.getItem('vcctrl.camera') === '1';
+// ON UNLESS TURNED OFF (2026-12-17): the owner opened the page in a fresh
+// browser during a round and found no hardware camera, because a browser
+// that had never ticked the box read as off. Off is now an explicit '0'; a
+// rig with no camera configured turns it off in showCameraAvailable().
+let showCamera = localStorage.getItem('vcctrl.camera') !== '0';
 let crop = null, lastHinted = null, hintTimer = null;
 // The running UNION of every letterbox sample since it was last cleared, how
 // many ticks it has gone without growing, and how many ticks in a row have
