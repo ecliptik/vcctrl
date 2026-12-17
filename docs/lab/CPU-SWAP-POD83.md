@@ -22,6 +22,13 @@ has run this OverDrive before (all of August and September 2026).
    - the BIOS screen comes and goes, with no beep code;
    - the boot reaches `[PGSB] ready.` and `C:\>` within about 60 s, as it
      did on the 486.
+   - **VGA capture lock**, moved here from FR3 (owner 01MA138C76): at
+     `C:\>` in mode 12h (60 Hz), `vcctrl_video_state` should read a live
+     picture, not `nosignal` or `unavailable`. The MS2109 gave no frames
+     from 16:12:53Z on 2026-12-16, then flapped on the Pi's USB (about
+     every 9 s) through the owner's replugs. If it still flaps at 60 Hz,
+     the stick or its port is at fault, not the game's 70 Hz mode. Then
+     the LINDY test (`CAPTURE-SWAP.md`) is also the stick's replacement.
 3. **Input**: `vcctrl_verify_input` once at `C:\>`. No program is running
    there, so the Scroll Lock round trip is safe.
 4. **Stage the new dinspect.** `vendor/dinspect.exe` is dinspect 9c926c4
