@@ -17712,6 +17712,158 @@ def test_screentext_reads_a_dos_screen_by_its_font():
           not r["ok"] and "numpy" in r["reason"], r["reason"])
 
 
+def test_cell_camera_witness_asks_dos_and_never_trusts_a_digit():
+    """--witness camera (lab, 2026-12-21): with no VGA capture a cell may run
+    on the room camera, opt-in. Run against a small fake DOS with FIND's exit
+    codes, a 15-key-safe idle marker and the ways this can go wrong."""
+    print("\ncell: room-camera witness")
+    import contextlib
+    import io
+    import re as _re
+    import tempfile
+    cell = _load("harness/vcctrl-cell", "cell_camera")
+
+    class Dos(object):
+        def __init__(self, env, logs=None, lose=None, pipe_code=True,
+                     blind=False, mute=None):
+            self.env, self.logs = env, logs or {}
+            self.lose, self.pipe_code, self.blind = lose, pipe_code, blind
+            self.level, self.screen, self.typed = 0, [], []
+            self.mute = mute
+
+        def cmd(self, line, timeout=60):
+            self.typed.append(line)
+            if (self.mute and line.startswith("IF ")
+                    and any(self.mute in x for x in self.typed)):
+                return True         # the answer never shows
+            if self.lose and self.lose in line:
+                self.screen.append("C:\\>" + line[:9])
+                self.screen.append("Bad command or file name")
+                return True         # the prompt came back all the same
+            self.screen.append("C:\\>" + line)
+            m = _re.match(r'(SET \| )?FIND /I "(.*)"(?: LOGS\\(\S+))? > NUL$',
+                          line)
+            if m:
+                src = (["%s=%s" % kv for kv in self.env.items()] if m.group(1)
+                       else self.logs.get(m.group(3)))
+                if src is None:
+                    self.level = 2
+                elif self.pipe_code or not m.group(1):
+                    self.level = int(not any(
+                        m.group(2).upper() in x.upper() for x in src))
+            elif line == "CLS":
+                self.screen = []
+            elif line == "VER":
+                self.screen.append("MS-DOS Version 6.22")
+            elif line == "IF NOT ERRORLEVEL 1 VOL" and self.level < 1:
+                self.screen.append(" Volune in drive C is GATEWAY")
+            elif line == "IF ERRORLEVEL 1 TYPE" and self.level >= 1:
+                self.screen.append("Required parameter missing")
+            return True
+
+    def on(dos, fn, *a, **kw):
+        cell.cmd = dos.cmd
+        cell.vc = lambda *x, **k: ""
+        cell.wait_for_prompt = lambda t=90: 0.0
+        cell.grab_camera = lambda tag: None if dos.blind else "x.jpg"
+        cell.read_camera_screen = lambda shot: "\n".join(dos.screen)
+        out = io.StringIO()
+        real = cell.time.sleep
+        cell.time.sleep = lambda s: None
+        try:
+            with contextlib.redirect_stdout(out):
+                r = fn(*a, **kw)
+        finally:
+            cell.time.sleep = real
+        return r, out.getvalue()
+
+    env = {"COMSPEC": "C:\\COMMAND.COM", "BLASTER": "A220 I7 D3 T3",
+           "GMTICKS": "100"}
+    wit = {"variable": "BLASTER", "value": "A220 I7 D3 T3"}
+    chk = cell.camera_env_check
+    r, out = on(Dos(env), chk, {"GMTICKS": "100"}, ["SHOTS"], wit)
+    check("a correct environment passes", r == 0, out)
+    r, out = on(Dos(env), chk, {"GMTICKS": "108"}, [], wit)
+    check("a wrong DIGIT in a value refuses (DOS compared it)", r == 1, out)
+    r, out = on(Dos(env), chk, {"NOPE": "1"}, [], {})
+    check("an unset wanted variable refuses", r == 1, out)
+    r, out = on(Dos(dict(env, SHOTS="5")), chk, {}, ["SHOTS"], {})
+    check("a forbidden variable that is set refuses", r == 1, out)
+    r, out = on(Dos(env), chk, {}, [], {"variable": "BLASTER",
+                                        "value": "A240 I5 D1 T4"})
+    check("the wrong boot profile refuses", r == 1, out)
+    r, out = on(Dos(env, blind=True), chk, {}, [], {})
+    check("no camera frame is COULD NOT LOOK, not a pass", r == 2, out)
+    r, out = on(Dos(env, pipe_code=False), chk, {}, [], {})
+    check("exit codes that do not survive the pipe refuse", r == 2, out)
+    # A mangled question leaves the last exit code behind. It must never be
+    # read as the passing answer, whichever answer passes.
+    r, out = on(Dos(env, lose="GMTICKS"), chk, {"GMTICKS": "100"}, [], {})
+    check("a lost question about a wanted variable refuses", r != 0, out)
+    r, out = on(Dos(env, lose="SHOTS"), chk, {}, ["SHOTS"], {})
+    check("a lost question about a forbidden variable refuses", r != 0, out)
+    for want, forbid in (({"GMTICKS": "100"}, []), ({}, ["GMTICKS"])):
+        r, out = on(Dos(env, mute="GMTICKS"), chk, want, forbid, {})
+        check("an answer that never shows is COULD NOT READ (%s)"
+              % ("wanted" if want else "forbidden"), r == 2, out)
+    long_v = "X" * 110
+    d = Dos(dict(env, LONGV=long_v))
+    r, out = on(d, chk, {"LONGV": long_v}, [], {})
+    check("a value too long for a DOS line is checked for presence, and says so",
+          r == 0 and "PRESENCE ONLY" in out
+          and max(map(len, d.typed)) <= cell.DOS_LINE_MAX, out)
+
+    logs = {"T1.LOG": ["[info] OPL3 at 388", "volume in drive"]}
+    r, _ = on(Dos(env, logs), cell.camera_attest, "T1", ["OPL3 at 388"])
+    check("a string in the engine log attests", r == 0)
+    r, _ = on(Dos(env, logs), cell.camera_attest, "T1", ["OPL3 at 386"])
+    check("a wrong digit in the log string refuses", r == 1)
+    r, _ = on(Dos(env, logs), cell.camera_attest, "GONE", ["OPL3"])
+    check("a missing log refuses", r == 1)
+    r, _ = on(Dos(env, logs), cell.camera_attest, "T1", ["volume in drive"])
+    check("a question holding an answer phrase refuses", r == 2)
+
+    ph = (cell.CAM_FOUND, cell.CAM_NOT_FOUND, cell.CAM_IDLE)
+    shown = ("Volume in drive C has no label", "Required parameter missing",
+             "MS-DOS Version 6.22")
+    check("each answer matches its own phrase and no other",
+          [[cell._cam_on_screen(p, t) for p in ph] for t in shown]
+          == [[i == j for j in range(3)] for i in range(3)])
+    typed = ("C:\\>IF NOT ERRORLEVEL 1 VOL\nC:\\>IF ERRORLEVEL 1 TYPE\n"
+             "C:\\>VER\nC:\\>SET | FIND /I \"COMSPEC=\" > NUL")
+    check("the typed commands match no answer phrase",
+          not any(cell._cam_on_screen(p, typed) for p in ph))
+
+    # Opt-in, and refused before anything is typed.
+    sent = []
+    cell.vc = lambda *a, **k: sent.append(a) or ""
+    cell.cmd = lambda *a, **k: sent.append(a) or True
+    cell.grab_camera = lambda tag: None
+    with contextlib.redirect_stdout(io.StringIO()):
+        r1 = cell.main(["T1", "--card", "virge", "--witness", "camera"])
+        r2 = cell.main(["T1", "--card", "virge", "--witness", "photo"])
+    check("no camera frame, or an unknown witness: refused, nothing typed",
+          (r1, r2) == (2, 2) and not sent, (r1, r2, sent))
+    with tempfile.TemporaryDirectory() as t:
+        cam = open(cell.write_hw_record("A", "nic", "virge", t,
+                                        witness="camera")).read()
+        vga = open(cell.write_hw_record("B", "nic", "virge", t)).read()
+    check("the record names the witness",
+          "screen_witness=room-camera" in cam
+          and "screen_witness=vga-capture" in vga, (cam, vga))
+
+    common = _load("bin/vcctrl_common.py", "vcc_common_cam")
+    got = []
+    for reply in ({"ok": True, "age_s": 0.02}, {"ok": True, "age_s": 60.0},
+                  {"ok": False}):
+        common.vc_json = lambda *a, _r=reply: _r
+        with contextlib.redirect_stderr(io.StringIO()):
+            got.append(common.grab_camera("t"))
+    check("a fresh photo is a look; a stale or failed one is not",
+          bool(got[0]) and got[0].endswith("-camera.jpg")
+          and got[1:] == [None, None], got)
+
+
 def test_vcmqtt_publishes_read_only_home_assistant_discovery():
     """daemon/vcmqtt.py (owner's choice 2026-12-16): announces the rig to
     Home Assistant over MQTT, READ-ONLY. Run against a fake broker and a

@@ -808,6 +808,56 @@ def _screen_text():
 SCREEN_FONT_ENV = "VCCTRL_SCREEN_FONT"
 
 
+# A room-camera frame older than this is not a look at the screen now.
+CAMERA_MAX_AGE_S = 2.0
+
+
+def grab_camera(tag):
+    """The room camera's latest frame, or None for COULD NOT LOOK.
+
+    A photograph of the monitor, not the video signal. It shares nothing with
+    the VGA capture, so it works when that is gone -- and it is never a
+    silent stand-in for it: callers opt in, and the file is named
+    <tag>-camera.jpg so nobody later takes one for the other. A stale frame
+    is None, because the camera keeps its last frame after it stops.
+    """
+    sp = os.environ.get("VCCTRL_SHOTS", "/tmp/vcctrl-shots")
+    os.makedirs(sp, exist_ok=True)
+    dest = os.path.join(sp, "%s-camera.jpg" % tag)
+    try:
+        r = vc_json("camera", "shot", "--out", dest)
+    except Exception as exc:
+        sys.stderr.write("grab_camera: %s\n" % exc)
+        return None
+    age = r.get("age_s")
+    if not r.get("ok") or age is None or age > CAMERA_MAX_AGE_S:
+        sys.stderr.write("grab_camera: no fresh frame (ok=%r age_s=%r)\n"
+                         % (r.get("ok"), age))
+        return None
+    return dest
+
+
+def read_camera_screen(shot):
+    """OCR of a room-camera frame. WORDS ONLY: its digits are not evidence.
+
+    Measured 2026-12-21: "100" came back as "108" and "220" as "226" from
+    text a person reads easily. The picture is dark, so it is stretched and
+    inverted first. None when it could not be read at all.
+
+    One tesseract thread: at 1920x1080 its own threads fight over a busy
+    host, and a read took minutes instead of about three seconds.
+    """
+    os.environ.setdefault("OMP_THREAD_LIMIT", "1")
+    try:
+        from PIL import Image, ImageOps
+        import pytesseract
+        img = Image.open(shot).convert("L").point(lambda v: min(255, v * 3))
+        return pytesseract.image_to_string(ImageOps.invert(img),
+                                           config="--psm 6", timeout=30)
+    except Exception:
+        return None
+
+
 def read_screen(shot, psm=None):
     """The text on a captured DOS screen: matched against the video BIOS's
     font when EVERY inked cell matches exactly (common/vcscreentext), else

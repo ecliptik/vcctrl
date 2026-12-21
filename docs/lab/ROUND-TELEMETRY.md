@@ -35,7 +35,24 @@ is it on, did it crash back to DOS. Not enough to **measure** one.
   `timeout 120 curl -sk "$WEB/cam.mjpg?fps=30" -o round.mjpg`
   (about 4 MB/s on a mostly plain screen, more on a busy one).
 
-**`vcctrl-cell` refuses to launch without VGA capture.** It reads the
-environment back off the captured screen and has no camera fallback. Until
-that changes, drive a round by hand and take its numbers from the program's
-own log.
+## Running cells on the camera
+
+`vcctrl-cell ... --witness camera` (MCP: `witness="camera"`) reads the screen
+through the room camera. Without it, a cell with no VGA capture refuses, as
+before. No digit the camera read decides anything: DOS compares each value
+itself (`FIND`'s exit code) and answers in words, and the run proves both
+answers on known cases first. The output and the `.HW` record name the camera
+as the witness, and the mid-cell picture is saved as `cell-<TAG>-camera.jpg`.
+
+Checked on the Gateway 2026-12-21: a correct value passed, `108` asked for as
+`100` was caught, and set and unset variables were told apart. **Not yet run:
+a whole cell** (launch, exit, `--expect-log`). It costs about 45 s per
+variable, plus about 90 s of calibration. `vcctrl-sweep` and
+`vcctrl-collect` have no camera witness.
+
+## Seen once: a power-on that did not start
+
+2026-12-21 13:23 PST, about 13 minutes after a power-off: the Gateway drew
+26.7 W but showed no picture, no keyboard lights and no network for over
+three minutes. One 20 s power cycle and it started normally. Cause unknown.
+After a power-on, check `verify_input` before starting a round.

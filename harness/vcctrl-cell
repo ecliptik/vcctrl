@@ -32,7 +32,16 @@ WHAT WENT WRONG, AND WHAT EACH GUARD ANSWERS
 Usage:
   vcctrl-cell <TAG> --card mach64|virge|cirrus [--set VAR=VAL]...
                     [--forbid VAR]... [--ticks N] [--cfg NAME]
-                    [--shot-at S] [--hw LIST]
+                    [--shot-at S] [--hw LIST] [--witness vga|camera]
+
+  --witness camera
+            read the screen through the ROOM CAMERA, for when there is no VGA
+            capture. Opt-in: without it a cell with no capture still refuses.
+            Nothing is decided on a digit the camera read. DOS does every
+            comparison itself (FIND's exit code) and answers in words, and
+            both answers are proven on known cases before any is believed.
+            About 45 s per variable. The record says witness=room-camera, and
+            the mid-cell picture is a photograph, not a capture.
 
   --expect-log STR
             a string the ENGINE must have written to its own log for this
@@ -90,6 +99,7 @@ PER-CARD DEFAULTS, because a decision that has to be remembered gets forgotten.
   cirrus  no pin change; it reaches a capturable mode unaided.
 """
 
+import difflib
 import os
 import re
 import signal
@@ -110,7 +120,7 @@ sys.path.insert(0, HERE)
 from vcctrl_common import (  # noqa: E402
     vc, at_prompt, wait_for_prompt, set_lock_owner, get_lock_owner,
     wait_video_locked, load_profile, target_env_name, default_incoming,
-    read_screen)
+    read_screen, grab_camera, read_camera_screen)
 
 _l = SourceFileLoader("sw", os.path.join(HERE, "vcctrl-sweep"))
 _s = importlib.util.spec_from_loader("sw", _l)
@@ -290,6 +300,167 @@ def read_env_text():
     return shot, read_screen(shot)
 
 
+# THE ROOM CAMERA AS THE WITNESS (--witness camera, 2026-12-21).
+#
+# The camera's OCR gets digits wrong (100 -> 108), so `FIND /C`'s "count: 1"
+# is no use through it. DOS compares instead: FIND's exit code is 0 for found
+# and 1 for not found, and `IF ERRORLEVEL` turns that into one of two DOS
+# messages that share no words with each other or with the typed command:
+#     found      IF NOT ERRORLEVEL 1 VOL    -> "Volume in drive C ..."
+#     not found  IF ERRORLEVEL 1 TYPE       -> "Required parameter missing"
+#
+# A COMMAND THAT NEVER RAN LEAVES THE OLD EXIT CODE BEHIND, which would be the
+# previous question's answer. So every question is primed first with a known
+# case that gives the REFUSING answer; a lost question then refuses.
+#
+# at_prompt() answers while a program is still running, so it cannot say that
+# FIND has finished. `VER` can: four keys fit the 15-key BIOS buffer, and its
+# text appears only once DOS is back at the prompt.
+CAM_FOUND = "VOLUMEINDRIVE"
+CAM_NOT_FOUND = "PARAMETERMISSING"
+CAM_IDLE = "MSDOSVERSION"
+CAM_KNOWN_SET = 'SET | FIND /I "COMSPEC="'
+CAM_KNOWN_UNSET = 'SET | FIND /I "ZZNOSUCHVAR="'
+DOS_LINE_MAX = 126
+_FOLD = str.maketrans("0158", "OISB")
+
+
+def _fold(text):
+    """Letters only, with the digits OCR swaps for letters folded back."""
+    return re.sub(r"[^A-Z]", "", (text or "").upper().translate(_FOLD))
+
+
+def _cam_on_screen(phrase, text):
+    """Is `phrase` on a line of `text`, allowing the odd misread letter?
+
+    OCR reads "Volume" as "Volune" on this picture. The three phrases look
+    nothing like each other or like the typed commands (tests hold that), so
+    a near match is still an unambiguous one.
+    """
+    n = len(phrase)
+    for line in (text or "").splitlines():
+        flat = _fold(line)
+        for i in range(max(1, len(flat) - n + 1)):
+            if difflib.SequenceMatcher(None, phrase, flat[i:i + n],
+                                       autojunk=False).ratio() >= 0.8:
+                return True
+    return False
+
+
+def _cam_see(phrases, tries=20):
+    """Which of `phrases` is on the screen. None if none ever showed."""
+    for _try in range(tries):
+        time.sleep(1.0)
+        shot = grab_camera("cell-ask")
+        if shot is None:
+            continue
+        text = read_camera_screen(shot)
+        seen = [p for p in phrases if _cam_on_screen(p, text)]
+        if seen:
+            return seen
+    return None
+
+
+def _cam_clear():
+    """CLS, then move down: the top fifth of the photograph is unreadable."""
+    cmd("CLS")
+    time.sleep(1.0)
+    vc("type", "\n" * 12)
+    time.sleep(2.0)
+    wait_for_prompt(60)
+
+
+def camera_ask(query, absent_passes=False):
+    """Did the FIND in `query` match? True, False, or None: COULD NOT READ."""
+    if any(_cam_on_screen(p, query)
+           for p in (CAM_FOUND, CAM_NOT_FOUND, CAM_IDLE)):
+        print("     (the question itself contains an answer phrase)")
+        return None
+    prime = CAM_KNOWN_SET if absent_passes else CAM_KNOWN_UNSET
+    _cam_clear()
+    for q in (prime, query):
+        cmd(q + " > NUL")
+        cmd("VER")
+        if _cam_see([CAM_IDLE]) is None:
+            return None
+        _cam_clear()
+    cmd("IF NOT ERRORLEVEL 1 VOL")
+    cmd("IF ERRORLEVEL 1 TYPE")
+    seen = _cam_see([CAM_FOUND, CAM_NOT_FOUND])
+    if seen is None or len(seen) != 1:
+        return None
+    return seen[0] == CAM_FOUND
+
+
+def camera_env_check(wanted, forbidden, witness):
+    """The environment gate, read through the room camera. 0, 1 or 2."""
+    print("-- verifying the environment, witness: ROOM CAMERA --")
+    # Each is primed with the opposite answer, so a stuck reading fails one.
+    if camera_ask(CAM_KNOWN_SET) is not True \
+            or camera_ask(CAM_KNOWN_UNSET, absent_passes=True) is not False:
+        print("   REFUSED: the camera could not tell a variable that is set")
+        print("   from one that is not. That is COULD NOT LOOK.")
+        return 2
+    print("   both answers proven on known cases")
+
+    checks = [(k, v, "wanted") for k, v in sorted(wanted.items())]
+    wvar, wval = witness.get("variable"), witness.get("value")
+    if wvar:
+        checks.append((wvar, wval, "profile witness"))
+    else:
+        print("   -- no profile witness declared for this profile --")
+    for k, v, what in checks:
+        q = 'SET | FIND /I "%s=%s"' % (k, v or "")
+        exact = bool(v)
+        if exact and ('"' in v or len(q + " > NUL") > DOS_LINE_MAX):
+            q, exact = 'SET | FIND /I "%s="' % k, False
+        got = camera_ask(q)
+        note = "value compared by DOS" if exact else "PRESENCE ONLY"
+        if got is None:
+            print("     %-32s COULD NOT READ -- not the same as absent" % k)
+            print("   REFUSED: %s not verified." % what)
+            return 2
+        if not got:
+            print("     %-32s *** NOT SET as required *** (%s, %s)"
+                  % (k, what, note))
+            print("   REFUSED: this cell would not be what it claims.")
+            if what == "profile witness" and witness.get("proves"):
+                print("   %s" % witness["proves"])
+            return 1
+        print("     %-32s ok (%s)" % (k, note))
+    for k in forbidden:
+        got = camera_ask('SET | FIND /I "%s"' % k, absent_passes=True)
+        if got is None:
+            print("     %-32s COULD NOT READ -- NOT the same as absent" % k)
+            print("   REFUSED: a forbidden variable was not verified.")
+            return 2
+        if got:
+            print("     %-32s *** SET, AND MUST NOT BE ***" % k)
+            print("   REFUSED: this cell would not be what it claims.")
+            return 1
+        print("     %-32s absent (answered by DOS)" % k)
+    print("   all %d variables verified" % len(wanted))
+    return 0
+
+
+def camera_attest(tag, expect_log):
+    """--expect-log through the room camera. 0, 1 or 2."""
+    for want in expect_log:
+        q = 'FIND /I "%s" LOGS\\%s.LOG' % (want, tag)
+        got = camera_ask(q) if len(q + " > NUL") <= DOS_LINE_MAX else None
+        if got is None:
+            print("     %-40s COULD NOT READ" % want[:40])
+            print("   REFUSED: could not attest the arm from the engine log.")
+            return 2
+        if not got:
+            print("     %-40s *** NOT PRESENT ***" % want[:40])
+            print("   REFUSED: the engine did not report this, or there is")
+            print("   no such log.")
+            return 1
+        print("     %-40s attested by the engine" % want[:40])
+    return 0
+
+
 # WHAT IS FITTED, AS A DECLARATION -- NEVER AS A READING.
 #
 # vcctrl-cardid identifies the VIDEO card from the log, because the card's
@@ -312,7 +483,7 @@ def read_env_text():
 STANDING_HW = "picogus,video,nic"
 
 
-def write_hw_record(tag, hw, card, incoming=None):
+def write_hw_record(tag, hw, card, incoming=None, witness="vga"):
     """Drop <TAG>.HW next to the collected logs.
 
     A sidecar rather than a line in the LOG, because the LOG belongs to
@@ -345,7 +516,13 @@ def write_hw_record(tag, hw, card, incoming=None):
         "note=hw_set is an operator declaration, not a probe. The harness",
         "note=cannot see which cards are fitted. Only the video card is",
         "note=independently attestable, and only from the SDL log.",
+        "screen_witness=%s" % ("room-camera" if witness == "camera"
+                               else "vga-capture"),
     ]
+    if witness == "camera":
+        body.append("note=no VGA capture. Checks were compared by DOS and "
+                    "read as words.")
+        body.append("note=the camera's own digits decided nothing.")
     with open(path, "w") as f:
         f.write("\n".join(body) + "\n")
     return path
@@ -404,6 +581,7 @@ def main(argv):
     forbid = []
     expect_log = []
     hw = STANDING_HW
+    witness_by = "vga"
     i = 1
     while i < len(argv):
         if argv[i] == "--card":
@@ -422,8 +600,24 @@ def main(argv):
             cfg = argv[i + 1]; i += 2
         elif argv[i] == "--shot-at":
             shot_at = int(argv[i + 1]); i += 2
+        elif argv[i] == "--witness":
+            witness_by = argv[i + 1] if i + 1 < len(argv) else None; i += 2
         else:
             i += 1
+
+    if witness_by not in ("vga", "camera"):
+        print("REFUSED: --witness is vga or camera, not %r." % witness_by)
+        return 2
+    camera = witness_by == "camera"
+
+    def look(name):
+        """(path, brightness) from whichever witness this cell runs on."""
+        return (grab_camera(name), None) if camera else grab(name)
+
+    if camera and grab_camera("cell-preflight") is None:
+        print("REFUSED: --witness camera, but the room camera has no fresh")
+        print("  frame. Nothing was typed.")
+        return 2
 
     conf = load_profile()
     target = conf.get("target") or {}
@@ -433,7 +627,10 @@ def main(argv):
         return 2
     try:
         print("== cell %s ==" % tag)
-        rec = write_hw_record(tag, hw, card)
+        print("   screen witness: %s"
+              % ("ROOM CAMERA (--witness camera), not the VGA capture"
+                 if camera else "VGA capture"))
+        rec = write_hw_record(tag, hw, card, witness=witness_by)
         print("   hw_set=%s (DECLARED, not probed%s)"
               % (hw, "" if rec else "; no incoming dir, not recorded"))
         if hw != STANDING_HW:
@@ -597,10 +794,18 @@ def main(argv):
             print("-- no config-file switching declared for this profile -- "
                   "skipping --")
 
-        print("-- verifying the environment actually took --")
-        shot, text = read_env_text()
-        print("   screenshot: %s" % shot)
-        if text is None:
+        if camera:
+            rc = camera_env_check(wanted, forbidden,
+                                  target.get("profile_witness") or {})
+            if rc:
+                return rc
+        else:
+            print("-- verifying the environment actually took --")
+            shot, text = read_env_text()
+            print("   screenshot: %s" % shot)
+        if camera:
+            pass                # verified above, by DOS and not by OCR
+        elif text is None:
             # REFUSE, do not warn. This used to print a warning and launch
             # anyway, which is the worst of both: it produced a record that
             # READS like diligence -- "LOOK AT None BEFORE TRUSTING THIS RUN"
@@ -615,7 +820,8 @@ def main(argv):
             print("   LOOK, which is not the same as verified-good, and a cell")
             print("   is too expensive to spend on an unchecked environment.")
             print("   Fix the capture (vcctrl pin off; vcctrl video state) and")
-            print("   run again.")
+            print("   run again. With no VGA capture at all, --witness camera")
+            print("   runs the cell on the room camera instead.")
             return 1
         else:
             # OCR on this console font is imperfect -- it reads CLRENV as
@@ -972,15 +1178,19 @@ def main(argv):
         time.sleep(12)
         if at_prompt():
             print("   *** CELL DID NOT START -- prompt 12s after launch ***")
-            s2, _ = grab("cell-%s-failed" % tag)
+            s2, _ = look("cell-%s-failed" % tag)
             print("   screen: %s" % s2)
             return 1
         print("   confirmed running")
 
         time.sleep(max(0, shot_at - (time.time() - t0)))
-        shot, mean = grab("cell-%s" % tag)
-        print("   mid-cell capture: %s (brightness %s)"
-              % (shot, "%.1f" % mean if mean is not None else "NO LOCK"))
+        shot, mean = look("cell-%s" % tag)
+        if camera:
+            print("   mid-cell PHOTO (room camera, not a capture): %s"
+                  % (shot or "COULD NOT LOOK"))
+        else:
+            print("   mid-cell capture: %s (brightness %s)"
+                  % (shot, "%.1f" % mean if mean is not None else "NO LOCK"))
 
         w = wait_for_prompt(400)
         if w is None:
@@ -1005,7 +1215,13 @@ def main(argv):
         #
         # Read straight off the card with the pipeline BLASTER proves, and it
         # answers 0 or 1 so the digit classifier handles it.
-        if expect_log:
+        if expect_log and camera:
+            print("-- attesting the arm from %s.LOG, witness: ROOM CAMERA --"
+                  % tag)
+            rc = camera_attest(tag, expect_log)
+            if rc:
+                return rc
+        elif expect_log:
             print("-- attesting the arm from %s.LOG on the card --" % tag)
             # OPEN-FAULTS 9. The game has just exited, which is the
             # 640x480-to-text transition -- the one window in which every

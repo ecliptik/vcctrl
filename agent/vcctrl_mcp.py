@@ -1856,6 +1856,7 @@ if ROLE == "control":
                         ticks: "int | None" = None, cfg: "str | None" = None,
                         shot_at: "int | None" = None,
                         hw: "str | None" = None,
+                        witness: "str | None" = None,
                         confirm: "str | None" = None) -> dict:
         """Run ONE doskutsu cell by hand -- the diagnostic single-cell shape,
         not a sweep. Launched detached; poll with vcctrl_job_status(job_id).
@@ -1867,7 +1868,9 @@ if ROLE == "control":
         the guard that survives a lever nobody enumerated (see the script's
         own docstring point 4 in the source for why this exists). hw: what is
         PHYSICALLY FITTED right now, if different from the standing
-        configuration.
+        configuration. witness: "camera" reads the screen through the room
+        camera when there is no VGA capture; omitted, a cell with no capture
+        refuses. The run's output and .HW record name the witness.
 
         Types at the target and typically power-cycles it, so this requires
         confirm="run"."""
@@ -1890,6 +1893,8 @@ if ROLE == "control":
             argv += ["--shot-at", str(shot_at)]
         if hw is not None:
             argv += ["--hw", hw]
+        if witness is not None:
+            argv += ["--witness", witness]
         # vcctrl-cell takes the input lock ITSELF, under its own identity
         # (vcctrl-cell-<tag>), not this process's OWNER -- if this session's
         # own gated calls (e.g. a prior vcctrl_preflight) are still holding

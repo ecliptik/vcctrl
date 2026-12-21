@@ -146,6 +146,10 @@ whether the parts are kept.
 DOSKUTSU FR3: the power-on, boot, dinspect rescan and typing-pace checks,
 what each reading should say, and what to do if it fails to POST.
 
+**`ROUND-TELEMETRY.md`** — what a Gateway round can record while the VGA
+capture stick is dead: each source's rate and blind spots, and how to run a
+cell on the room camera (`--witness camera`).
+
 ## History
 
 **`ORIGINAL-PLAN.md`** (in `docs/history/`) — the pre-build design document,
