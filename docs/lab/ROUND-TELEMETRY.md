@@ -1,0 +1,41 @@
+# What a Gateway round can record
+
+> This document is one project's record of its own physical system -- specific hardware, specific findings, not a general reference. See `docs/HARNESS-STANDARD.md` for the target-agnostic contract this system implements.
+
+Measured 2026-12-21 with the Gateway on for about five minutes, unless a row
+says otherwise. The VGA capture stick is dead (see `CAPTURE-SWAP.md`), so this
+is the list until the LINDY 38284 arrives.
+
+| Source | State | Rate | Use it for | Blind spots |
+|---|---|---|---|---|
+| Room camera | works | 29.5 fps at the Pi; 27.8 fps received over `/cam.mjpg?fps=30`; 8 fps without `fps=` | what is on screen, in colour, 1920x1080, at 60 and 70 Hz | below |
+| VGA capture | **down** | -- | nothing | `vcctrl shot`, `burst`, `record` and the frame ring all depend on it |
+| Sound capture | **down** | -- | nothing | it is on the same stick; the Pi has no other audio input, and the camera has no microphone |
+| The program's own log | not re-tested | the program's own | fps and frame times: the only trustworthy source | fetch it with `vcctrl_get_file`; check it holds one run only |
+| Input log | not re-tested | per command | when each key was sent | says sent, not received |
+| Keyboard LEDs | works (`verify_input` passed) | daemon polls at 1 s | proof that the machine is taking keys at a prompt | never probe during a game: the key reaches the game |
+| Power (Wemo) | works | on request; the plug's own reading lags | on or off, 0 mW after a round | not a timing source |
+
+## Is the camera enough for a round?
+
+Enough to **watch** a round: did it boot, did the program start, which screen
+is it on, did it crash back to DOS. Not enough to **measure** one.
+
+- Text: a person can read the console, except about the top fifth of the
+  screen, which is too dark. Put output lower down (print blank lines first).
+- OCR: not for numbers. It read 100 as `108`, 220 as `226` and DMA as `DHA`.
+- Speed: about 34 ms between frames, 70-87 ms at worst. A stall of a few tenths
+  of a second should show. Frame rate, single dropped frames and tearing do
+  not: the game refreshes at 70 Hz and the camera sees 30 [inferred; no game
+  was run].
+- Colour: hues come through (blue as blue). Brightness does not: the picture
+  is dark and uneven, so never compare pixels with a VGA capture.
+- Nothing is kept. There is no ring, `pin` or `record` for the camera: save
+  the stream yourself while the round runs, e.g.
+  `timeout 120 curl -sk "$WEB/cam.mjpg?fps=30" -o round.mjpg`
+  (about 4 MB/s on a mostly plain screen, more on a busy one).
+
+**`vcctrl-cell` refuses to launch without VGA capture.** It reads the
+environment back off the captured screen and has no camera fallback. Until
+that changes, drive a round by hand and take its numbers from the program's
+own log.

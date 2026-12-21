@@ -8,10 +8,19 @@ a row for it.
 
 ## Why
 
-The MacroSilicon MS2109 VGA stick (`534d:2109`, by-id
+The MacroSilicon VGA stick (USB id `0001:ff02`, by-id
 `usb-MACROSILICON_ff02-video-index0`) drops off USB mid-round and never locks
 70 Hz, which is why the DOS console is forced into mode 12h. It is unplugged
 as of 2026-12-16; only the Innomaker webcam is on the Pi.
+
+**Dead as of 2026-12-21**, stick or its own cable/plug. On 2026-12-16 it
+failed with -71 errors on both ports of USB bus 1, dropping about 45 times;
+the webcam has run without a drop on bus 3, where something, most likely the
+stick, had failed the same way. On 2026-12-21, with the Gateway off, a device
+still showed as attached on bus 1 port 2 but could not be enabled, before and
+after 20 s with the port disabled. The hub sleeps, so a plain `lsusb` shows an
+empty port: `sudo lsusb -v -s 1:1` wakes it and shows `connect`. Sound capture
+went with it, being the same device.
 
 The owner ordered, as a returnable test (lab 01M9Z0DHT9; the LINDY ordered 2026-12-16, the MS2130 borrowed from navi):
 
