@@ -11,7 +11,27 @@ Last reviewed 2026-08-27.
 
 ---
 
-## 1. `vcctrld` aborts with a glibc double-free  — OPEN, UNEXPLAINED
+## 1. `vcctrld` aborts with a glibc double-free  — NOT SEEN SINCE THE 2026-08-24 FIX, cause of the first two inferred
+
+> **Reviewed 2026-12-21.** No abort since 2026-08-24 09:39, and the
+> one-thread websocket rewrite below was deployed that evening.
+>
+> - Cores are armed on the running daemon (`Max core` unlimited, the
+>   systemd-coredump socket active) and none is stored.
+>   `/var/lib/systemd/coredump` was last modified 2026-08-24 09:39:59, the
+>   minute of the third abort. Storing a core changes that time; the tmpfiles
+>   clean-up is understood to put it back [not tested].
+> - The journal only reaches back to 2026-12-16, so it is not evidence for
+>   the months before.
+> - **The two aborts of 2026-08-20 probably had the same cause [inferred, not
+>   reproduced].** The TLS listener and the websocket on by default landed on
+>   2026-08-19 (`9e2d571`, `9dd265e`), the evening before. Both aborting runs
+>   had browsers connected; the clean 73.6-minute run had none. Two threads
+>   used one `SSL*` on every such connection until the rewrite. What the
+>   browser-shaped stress runs connected to (TLS or plain port) is not
+>   recorded here, so their clean result does not settle it.
+>
+> Nothing to do unless it fires again. If it does, start with `pi/core.sh`.
 
     double free or corruption (top)     23:09, after 32 min / 1m13s CPU
     double free or corruption (!prev)   23:43, after 28 min / 3m10s CPU
