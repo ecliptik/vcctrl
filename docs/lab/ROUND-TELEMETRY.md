@@ -45,8 +45,12 @@ answers on known cases first. The output and the `.HW` record name the camera
 as the witness, and the mid-cell picture is saved as `cell-<TAG>-camera.jpg`.
 
 Checked on the Gateway 2026-12-21: a correct value passed, `108` asked for as
-`100` was caught, and set and unset variables were told apart. **Not yet run:
-a whole cell** (launch, exit, `--expect-log`). It costs about 45 s per
+`100` was caught, and set and unset variables were told apart. **A whole cell
+passed on 2026-12-21** (VCT2: launch, replay, clean exit and both
+`--expect-log` strings; 185 s after launch, under 10 minutes in all). The cell
+before it sat at the title menu: the card's `DOSKUTSU.EXE` is from 2026-08-26
+13:55, before the variables were renamed to `DOS_PORT_*` at 18:24 that day, so
+it ignored the replay and log tag. VCT2 used `DK18P.EXE`. It costs about 45 s per
 variable, plus about 90 s of calibration. `vcctrl-sweep` and
 `vcctrl-collect` have no camera witness.
 

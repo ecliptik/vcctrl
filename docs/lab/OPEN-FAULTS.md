@@ -1178,6 +1178,23 @@ a profile that sets the clock and one that does not, or the field being written
 from a different source than the log prefixes. Cheap to investigate — the DOS
 `DATE`/`TIME` at a prompt, against the Pi, on a warm and a cold start.
 
+**2026-12-21: the clock chip gives bad reads now and then.** On one start DOS
+came up dated 01-01-80 with the right time of day (the clock runs 57 minutes
+fast, and the file times fit that), and the BIOS gave one impossible memory
+size, 65472 KB. PhoenixBIOS 4.04.D works INT 15h E801h out from CMOS bytes
+17h/18h and 36h/37h on every call; its own arithmetic, read from a copy of the
+ROM, gives exactly 65472 when all four read FFh, and 48128 with the real
+bytes. The date was right again after a restart with nobody setting it, so the
+chip had kept it: reading it had failed. INFERRED, not caught in the act:
+the three later starts that were checked, one of them cold after 60 s off,
+read correctly, two of them through 32,768 E801 and CMOS reads each. Why the chip goes quiet (its
+battery, a contact, the bus) is not known. dinspect 8644a47 no longer reports a
+size while the chip is silent. This explains a date of 1980; it does not by
+itself explain the December dates above.
+
+**Check for a round:** a boot dated 01-01-80, or XMS free other than 43556 KB
+under PGSB, means the chip misread during that boot. Restart before measuring.
+
 **This is an analysis-side fault, not a measurement one.** No fps figure
 depends on it. Every conclusion keyed on ordering does.
 
@@ -2459,7 +2476,11 @@ running, is the link alive at all" — the case it was built for, and where
 this hazard does not apply because nothing is listening on the target side
 to misinterpret the keystroke.
 
-## 28. `vcctrl_shot` returned the identical frame for 50+ seconds while the ring was fresh — FIXED IN CODE, NOT YET DEPLOYED
+## 28. `vcctrl_shot` returned the identical frame for 50+ seconds while the ring was fresh — FIXED AND DEPLOYED 2026-12-21, live pin check open
+
+**Deployed 2026-12-21 15:03 PT (66bd90e).** The daemon came up clean and input
+passed. The case itself, a full pinned ring, cannot be tried until a VGA
+capture stick is fitted.
 
 **2026-12-21: a mechanism that produces exactly this, reproduced offline.**
 A pin (`vcctrl_pin`, or a KVM tab holding the picture) stops eviction, so a

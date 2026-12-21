@@ -198,3 +198,12 @@ in `docs/lab/CPU-SWAP-POD83.md`. The card still holds ef039d9 until then.
   been exercised against a real Mac Plus board swap — only reasoned about
   and code-reviewed. `docs/BOARD-IDENTITY.md` is the place a real swap
   test of it belongs.
+
+## 2026-12-21: dinspect 8644a47, one false 64 MB reading
+
+9c926c4 reported 65472 KB of extended memory once, then 48128 KB on every
+later run, that boot and after; ef039d9 also read 48128. The machine has
+48 MB. The cause is the clock chip, not the build: see
+`docs/lab/OPEN-FAULTS.md` sec. 10. 8644a47 counts a reading only while the
+chip answers and two in a row agree, else the field reads
+`UNKNOWN (CMOS not answering)`.
