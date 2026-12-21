@@ -2459,7 +2459,34 @@ running, is the link alive at all" — the case it was built for, and where
 this hazard does not apply because nothing is listening on the target side
 to misinterpret the keystroke.
 
-## 28. `vcctrl_shot` returned the identical frame for 50+ seconds while the ring was fresh — OPEN, NOT DIAGNOSED
+## 28. `vcctrl_shot` returned the identical frame for 50+ seconds while the ring was fresh — FIXED IN CODE, NOT YET DEPLOYED
+
+**2026-12-21: a mechanism that produces exactly this, reproduced offline.**
+A pin (`vcctrl_pin`, or a KVM tab holding the picture) stops eviction, so a
+pinned ring fills, and `_push` then drops every new frame. It still stamped
+`last_frame_t` on each drop, so `last_frame_age_s` stayed near zero while the
+ring's tail, which `_shot` reads, stood still at the moment the ring filled.
+Same `t`, same bytes, "fresh" feed. The reading below missed it by taking
+`last_frame_age_s` as proof of insertion; it only proves arrival.
+
+That this is what happened on 2026-09-15 is INFERRED. Nobody recorded the pin
+state then, and the Pi's journal now starts on 2026-12-16.
+
+The fix: the last 32 frames to arrive are also kept outside the ring, and
+every "what is on the screen now" reader (`shot`, `burst`, `framestats`,
+`lastgood`, the live view, the H.264 feed, the pointer finder, the watchdog's
+locked/frozen verdict) reads those when a pin is dropping frames. The scrub
+history is still held still. `video_state` now carries `dropped_while_pinned`.
+Test: `test_a_full_pin_does_not_stop_the_present`, which failed on the old
+code with this symptom. **Still to do:** deploy to the Pi, then pin a full
+ring on the live feed and check that `vcctrl_shot`'s `t` advances.
+
+On a daemon without the fix: `vcctrl_pin` status shows
+`dropped_while_pinned` above zero, and `vcctrl pin off` clears it.
+`vcctrl_burst` reads the same ring there, so it is not a way round this; the
+camera is.
+
+The original report, as written then:
 
 **2026-09-15**, unrelated to this session's other incidents: `sdldos`
 (after the sec. 27 power-cycle, during the retry) reported `vcctrl_shot`

@@ -7833,6 +7833,91 @@ def test_one_stale_lease_expires_without_taking_the_others():
     check("so the ring is still held", bool(cap.pin_holders), holders)
 
 
+def test_a_full_pin_does_not_stop_the_present():
+    """OPEN-FAULTS 28: `shot` returned one frame for 50 s while the feed was
+    fresh. A pinned ring that is full drops new frames, and every "what is on
+    the screen now" reader read the ring. The pin must hold the HISTORY and
+    not the present."""
+    print("\na full pin and the newest frame")
+    import base64
+    import io
+    from PIL import Image
+    import random
+
+    def jpeg(shade):
+        rnd = random.Random(shade)
+        im = Image.new("L", (64, 48))
+        im.putdata([min(255, max(0, shade + rnd.randrange(-20, 20)))
+                    for _ in range(64 * 48)])
+        out = io.BytesIO()
+        im.save(out, "JPEG")
+        return out.getvalue()
+
+    old, new = [jpeg(200 - i) for i in range(20)], [jpeg(90 - i)
+                                                    for i in range(20)]
+    cap = vcctrld.VideoCapability(None, vcctrld.Bus())
+    cap.ANALOG = True
+    cap._cap = lambda: sum(map(len, old))
+    for f in old:
+        cap._push(f)
+    cap._pin({"action": "on", "holder": "reviewer"})
+    held = [sq for _t, sq, _f in cap.ring]
+    first_new = time.time()
+    for f in new:
+        cap._push(f)
+    check("CONTROL: the pin is on and full, and frames were dropped",
+          cap.dropped_pinned == 20, cap.dropped_pinned)
+    check("the pinned history is untouched",
+          [sq for _t, sq, _f in cap.ring] == held)
+
+    r = cap._shot({})
+    check("shot picks from the frames arriving now",
+          r["picture"] and r["t"] >= first_new, (r.get("t"), first_new))
+    b = cap._burst({"n": 4})
+    check("burst returns the four newest, in order",
+          [base64.b64decode(f["jpeg"]) for f in b["frames"]] == new[-4:])
+    b = cap._burst({"n": 60})
+    check("a longer burst never fills up with frames from before the drop",
+          b["frames"] and all(f["t"] >= first_new for f in b["frames"][-20:])
+          and len({f["seq"] for f in b["frames"]}) == b["n"], b["n"])
+    check("the live view's frame is the newest one",
+          cap._latest()[1] == new[-1] and cap._newest()[2] == new[-1])
+    check("state says that a pin is dropping frames",
+          cap._state().get("dropped_while_pinned") == 20)
+
+    # The verdict comes from arriving frames too: a feed that freezes while
+    # pinned must not stay "locked" on the strength of the held history.
+    class Alive(object):
+        def poll(self):
+            return None
+    import threading as _th
+    for _ in range(cap.FROZEN_RUN):
+        cap._push(new[0])
+    cap.owned, cap.proc, cap.running, cap.state = True, Alive(), True, "locked"
+    t = _th.Thread(target=cap._watchdog)
+    t.start()
+    time.sleep(0.9)
+    cap.running = False
+    t.join(timeout=3)
+    check("a feed that freezes behind a pin is reported frozen",
+          cap.state == "frozen", cap.state)
+
+    # A pin that expires by itself ends the count, as a release does.
+    cap.pin_holders = {"reviewer": time.time() - cap.PIN_TIMEOUT_S - 1}
+    cap.running = True
+    t = _th.Thread(target=cap._watchdog)
+    t.start()
+    time.sleep(0.9)
+    cap.running = False
+    t.join(timeout=3)
+    check("an expired pin stops reporting drops",
+          not cap.pin_holders and cap._state()["dropped_while_pinned"] == 0,
+          cap.dropped_pinned)
+    cap._push(old[0])
+    check("after the release the ring is what is read again",
+          cap._recent(1)[0][2] == old[0] and cap.ring[-1][2] == old[0])
+
+
 def test_the_daemon_says_what_rate_it_applied():
     """A per-socket value the client cannot see is one the client will guess.
 
@@ -14920,6 +15005,9 @@ def test_one_thread_owns_the_websocket_for_its_whole_life():
             self._s.close()
 
     class FakeVid(object):
+        def _newest(self):
+            return self.ring[-1] if self.ring else None
+
         def __init__(self):
             self.lock = threading.Lock()
             self.state = "locked"
@@ -16904,6 +16992,9 @@ def test_the_h264_ws_transport_ships_real_decodable_access_units():
               len(frames) >= 30, len(frames))
 
         class FakeVid(object):
+            def _newest(self):
+                return self.ring[-1] if self.ring else None
+
             def __init__(self):
                 self.lock = threading.Lock()
                 self.state = "locked"
@@ -17083,6 +17174,9 @@ def test_h264_sidecar_refuses_new_viewers_and_stops_encoding_while_throttled():
 
 
 class _FakeVideoForH264Test(object):
+    def _newest(self):
+        return self.ring[-1] if self.ring else None
+
     def __init__(self):
         import collections as _c
         self.lock = threading.Lock()

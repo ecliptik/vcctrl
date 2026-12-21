@@ -4655,6 +4655,9 @@ class VideoCapability(Capability):
     # attempts, so a dozen is many days of ordinary operation, and a degraded
     # cable producing a steady stream still cannot fill the card.
     BAD_KEEP = 12
+    # The newest frames, kept apart from the ring so that a pin cannot stop
+    # them (OPEN-FAULTS 28). About a second at 30 fps, 2 MB at the most.
+    FRESH_FRAMES = 32
     BAD_DIR = os.path.join(STATE_DIR, "badframes")
     NOSIGNAL_AFTER_S = 2.0
     # How many recent frames must be bit-identical before the stream is called
@@ -4692,6 +4695,8 @@ class VideoCapability(Capability):
         self.bus = bus
         self.lock = threading.Lock()
         self.ring = collections.deque()
+        self.fresh = collections.deque(maxlen=self.FRESH_FRAMES)
+        self.last_drop_seq = 0
         self.ring_bytes = 0
         self.proc = None
         self.reader = None
@@ -5116,13 +5121,17 @@ class VideoCapability(Capability):
             # showing the last good figure as current. Retained value rendered
             # as live, which is sec. 33 again in a third place.
             self.frames_total += 1
+            self.seq += 1
+            # Before the drop below, always: a pin holds the HISTORY still.
+            # What is on the screen now is read from here and keeps moving.
+            self.fresh.append((now, self.seq, frame))
             if pinned and self.ring_bytes + len(frame) > cap:
                 # Pinned: the buffer is being examined, so drop the NEW frame
                 # rather than free one somebody may be looking at.
                 self.dropped_pinned += 1
+                self.last_drop_seq = self.seq
                 self.last_frame_t = now
                 return
-            self.seq += 1
             self.ring.append((now, self.seq, frame))
             self.ring_bytes += len(frame)
             # A DURATION HAS TO BE ABLE TO END A FRAME'S LIFE ON ITS OWN.
@@ -5196,7 +5205,7 @@ class VideoCapability(Capability):
                 owned, proc = self.owned, self.proc
                 age = time.time() - self.last_frame_t if self.last_frame_t else None
                 state = self.state
-                recent = [f for _t, _s, f in list(self.ring)[-self.FROZEN_RUN:]]
+                recent = [f for _t, _s, f in self._newest_n(self.FROZEN_RUN)]
             # Hashing 8 frames once per half-second is ~240 KB/s of md5 --
             # nothing next to a 4 Mbit/s stream, and it stays off the per-frame
             # path where rule 1 cares.
@@ -5213,6 +5222,8 @@ class VideoCapability(Capability):
                 for h in expired:
                     del self.pin_holders[h]
                 still = bool(self.pin_holders)
+                if expired and not still:
+                    self.dropped_pinned = 0     # as an explicit release does
             if expired:
                 # Names them, because "the pin expired" is not actionable when
                 # more than one thing can hold it -- and says whether the ring
@@ -5324,7 +5335,7 @@ class VideoCapability(Capability):
                 # black lastgood reported earlier, and it was never only a
                 # naming problem.
                 with self.lock:
-                    newest = self.ring[-1] if self.ring else None
+                    newest = self._newest()
                 if newest is not None and self._is_picture(newest[2]):
                     with self.lock:
                         self.last_good = (newest[0], newest[2], None)
@@ -5339,10 +5350,31 @@ class VideoCapability(Capability):
 
     # -- queries ------------------------------------------------------------
 
+    def _newest_n(self, n):
+        """The last n frames to ARRIVE, oldest first. Caller holds the lock.
+
+        Not the ring's last n: a full pinned ring drops arrivals, and its tail
+        is then the moment it filled. `shot` returned that one frame for 50 s
+        on a healthy feed (OPEN-FAULTS 28). When frames were dropped inside
+        the window this returns only the unbroken recent run, so fewer than n,
+        rather than filling up with frames from before the gap.
+        """
+        ring = list(self.ring)[-n:] if n else list(self.ring)
+        if not n or not self.fresh or (ring and
+                                       ring[-1][1] > self.fresh[-1][1]):
+            return ring
+        if n <= len(self.fresh) or not ring or self.last_drop_seq > ring[0][1]:
+            return list(self.fresh)[-n:]
+        return ring
+
+    def _newest(self):
+        """The last frame to arrive, or None. Caller holds the lock."""
+        items = self._newest_n(1)
+        return items[-1] if items else None
+
     def _recent(self, n):
         with self.lock:
-            items = list(self.ring)[-n:] if n else list(self.ring)
-        return items
+            return self._newest_n(n)
 
     def commands(self):
         return {"video": self._video, "burst": self._burst,
@@ -6031,6 +6063,9 @@ class VideoCapability(Capability):
                     # asked-for format (see _format_hint).
                     "hint": self._format_hint(),
                     "pinned": bool(self.pin_holders),
+                    # Above zero: the pinned ring is full, so the scrub
+                    # history has stopped while the live picture has not.
+                    "dropped_while_pinned": self.dropped_pinned,
                     # Frames that would not decode. Zero is a real answer here
                     # and an interesting one: it says the capture pipe has
                     # never handed Pillow anything malformed, which is the
@@ -6060,15 +6095,15 @@ class VideoCapability(Capability):
                     "h264": self.h264.state()}
 
     def _latest(self):
-        """(timestamp, jpeg_bytes) of the newest ring frame, or (None, None).
+        """(timestamp, jpeg_bytes) of the newest frame, or (None, None).
 
         The uniform read `_mjpeg()` in vcweb.py uses for any capability that
         can hand it a most-recent frame -- CameraCapability implements the
         same method over its own, smaller state.
         """
         with self.lock:
-            return (self.ring[-1][0], self.ring[-1][2]) if self.ring \
-                else (None, None)
+            item = self._newest()
+            return (item[0], item[2]) if item else (None, None)
 
     def _burst(self, req):
         """RAW frames, labelled raw. Callers that want a judgement want shot.
@@ -6288,7 +6323,7 @@ class H264Sidecar(object):
         last_t = 0.0
         while self.running and proc.poll() is None:
             with self.video.lock:
-                item = self.video.ring[-1] if self.video.ring else None
+                item = self.video._newest()
             if item is not None and item[0] > last_t:
                 last_t = item[0]
                 try:

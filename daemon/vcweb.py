@@ -2074,7 +2074,7 @@ class WebCapability(object):
                 else:
                     with vid.lock:
                         state = vid.state
-                        item = vid.ring[-1] if vid.ring else None
+                        item = vid._newest()
                     if item is not None and item[0] > last_t:
                         try:
                             writable = bool(select.select([], [sock], [], 0)[1])

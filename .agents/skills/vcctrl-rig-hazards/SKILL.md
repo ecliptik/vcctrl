@@ -248,7 +248,10 @@ One line each; each one has cost a session time before.
   you care about.
 - **A pinned, full ring refuses the new frames that would show the picture
   came back.** A `frozen` video state is not trustworthy until the pin is off:
-  run `vcctrl pin off`, then read the state again.
+  run `vcctrl pin off`, then read the state again. `vcctrl_shot` and
+  `vcctrl_burst` repeat one old frame in that state too. Fixed in the code on
+  2026-12-21 (OPEN-FAULTS sec. 28); if `vcctrl_video_state` has no
+  `dropped_while_pinned` field, the running daemon predates the fix.
 - **`stale: false` on a dinspect reading covers USB4VC board changes only.** A
   PCI card or CPU swap is invisible to the daemon; re-scan after any physical
   swap (see the `vcctrl-dinspect-sysinfo` skill).
