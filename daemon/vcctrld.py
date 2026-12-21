@@ -3824,7 +3824,10 @@ class PowerCapability(Capability):
     # Without a heartbeat `stale` latches true after the first idle hour and a
     # permanently-set flag carries no information -- the page would show
     # "unknown" during exactly the quiet periods when someone glances at it.
-    REFRESH_S = 60.0
+    #
+    # 20 s, not 60: a person switches this plug by hand too, and for up to a
+    # minute afterwards the page showed the old state in red.
+    REFRESH_S = 20.0
 
     def _protocol(self):
         """The protocol object for the chosen backend.
@@ -13938,6 +13941,7 @@ class NoteCapability(Capability):
         self._at = None
         self._by = None
         self._auto = False
+        self._until = None
 
     def commands(self):
         return {"note": self._note, "note_set": self._note_set}
@@ -13946,6 +13950,9 @@ class NoteCapability(Capability):
         if self._text is None:
             return {"text": None, "at": None, "by": None, "auto": False,
                     "reason": "nothing reported yet"}
+        if self._until is not None and time.time() > self._until:
+            return {"text": None, "at": None, "by": None, "auto": False,
+                    "reason": "the last power action is over"}
         return {"text": self._text, "at": self._at, "by": self._by,
                 "auto": self._auto, "reason": None}
 
@@ -13959,7 +13966,13 @@ class NoteCapability(Capability):
         self._set(str(text), req.get("as"), auto=False)
         return dict({"ok": True}, **self.snapshot())
 
-    def auto(self, text, by=None):
+    # "Powering off · 48m ago" stood on the page while the machine was on
+    # (2026-12-21): the owner had switched the plug by hand, so no command
+    # came along to replace it, and it read as a state. The plug's own
+    # reading is the state; this echo of a command goes away.
+    POWER_KEEP_S = 120.0
+
+    def auto(self, text, by=None, keep_s=None):
         """Called by `Registry.dispatch`, never by a client request -- an
         automatic echo of the last gated command, not narration. Marked
         `auto: true` in the snapshot so a viewer (and the next explicit
@@ -13967,6 +13980,8 @@ class NoteCapability(Capability):
         someone's deliberate reason for pressing it.
         """
         self._set(text, by or "auto", auto=True)
+        if keep_s is not None:
+            self._until = self._at + keep_s
 
     def _set(self, text, by, auto):
         # One sentence, not a log dump -- long enough for the examples this
@@ -13979,6 +13994,7 @@ class NoteCapability(Capability):
         self._at = time.time()
         self._by = by
         self._auto = auto
+        self._until = None
 
 
 NoteCapability.BACKENDS = {"in-memory": NoteCapability}
@@ -14301,7 +14317,9 @@ class Registry(object):
             if note is not None:
                 text = _narrate(cmd, req)
                 if text:
-                    note.auto(text, by=req.get("as"))
+                    note.auto(text, by=req.get("as"),
+                              keep_s=(note.POWER_KEEP_S if cmd == "power"
+                                      else None))
         return resp
 
     def execute(self, req):

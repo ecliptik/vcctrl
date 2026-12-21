@@ -11171,6 +11171,18 @@ def test_note_auto_narrates_gated_commands_but_never_the_gate_itself():
     check("a later gated command does supersede an explicit note",
           snap["text"] == "Pressed enter" and snap["auto"] is True, snap)
 
+    # A power echo is not a state: it goes away, and a key's does not.
+    note.auto("Powering off", by="x", keep_s=note.POWER_KEEP_S)
+    check("a fresh power note shows", note.snapshot()["text"] == "Powering off")
+    note._until = time.time() - 1
+    check("an old one does not, and every key is still there",
+          note.snapshot()["text"] is None
+          and set(note.snapshot()) == {"text", "at", "by", "auto", "reason"},
+          note.snapshot())
+    note.auto("Pressed f5", by="x")
+    check("a key's note after it has no end", note._until is None
+          and note.snapshot()["text"] == "Pressed f5")
+
     # THE SECURITY-CRITICAL CASE: typing a secret must never appear in the
     # note text, because this field -- unlike /events -- reaches the public
     # mirror unredacted.

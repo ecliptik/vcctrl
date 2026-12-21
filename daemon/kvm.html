@@ -965,6 +965,13 @@
     box-shadow:0 12px 30px rgba(0,0,0,.36); overflow:hidden;
   }
   #camoverlay[hidden] { display:none; }
+  /* Until the first picture arrives this box was plain grey, which reads as
+     a dead camera (2026-12-21, a phone whose link was still coming up). */
+  #camwait { position:absolute; left:50%; top:50%;
+    transform:translate(-50%,-50%); padding:3px 9px; border-radius:6px;
+    background:#1b1b1b; color:#fff; font-size:13px; pointer-events:none; }
+  #camwait:not([hidden]) ~ #camimg { visibility:hidden; }  /* its broken-image icon */
+  #camwait[hidden] { display:none; }
   /* #camoverlay #camimg, not #camimg alone: "#stage img" above (ID + type,
      specificity 1-0-1) outranks a bare "#camimg" (1-0-0) regardless of
      source order, and was forcing this to the primary picture's fixed
@@ -2754,6 +2761,7 @@
            reads as "I can't drag the thumbnail" even though the code is
            running. Confirmed live against the deployed page: setting this to
            false is what let a full drag gesture reach dragCorner() at all. -->
+      <span id="camwait" hidden>connecting…</span>
       <img id="camimg" src="" alt="camera view of the hardware" draggable="false">
     </div>
     <!-- A SIBLING, NOT A CHILD OF #camoverlay. Swap trades which of
@@ -7680,6 +7688,7 @@ function exitReview() {
   bufFrom = bufTo = null;
   $('scrub').hidden = true;
   if (showCamera) { $('camoverlay').hidden = false; $('camswap').hidden = false; }
+  camAuto = false;       // entering took the swap away; the next poll decides
   hideTip();
   $('markin').hidden = $('markout').hidden = true;
   setBufOpen(false);
@@ -8508,6 +8517,7 @@ async function pollState() {
   showFiles(j.files);
   showMsdAvailable(j.caps);
   showCameraAvailable(j.caps);
+  autoCamMain(j);
   showAudioDevice(j.audio);
   noteSourceRate(j.video);
   noteWsRate(j.ws);
@@ -10541,12 +10551,13 @@ $('opt-worklabel').onchange = () => {
 // off; an <img> with a hidden ancestor but a live src keeps the stream open.
 // (`showCamera` itself is declared up by zoomMode, not here -- see that
 // declaration's comment for why.)
+let camChosen = false, camAuto = false;    // see autoCamMain
 function applyCameraVisibility() {
   $('camoverlay').hidden = $('camswap').hidden = !showCamera || reviewing;
   $('camimg').src = showCamera ? apiPath('/cam.mjpg?fps=8') : '';
   // Same reason enterReview() clears it: turning the camera off must not
   // leave #scroll shrunk into the corner with nothing filling the big area.
-  if (!showCamera) document.body.classList.remove('cam-swapped');
+  if (!showCamera) { document.body.classList.remove('cam-swapped'); camAuto = false; }
   // Re-sync sizing: turning the camera back ON with no swap in effect must
   // not leave #camimg wearing an old swapped-zoom inline pixel size --
   // clipped by #camoverlay's thumbnail-mode overflow:hidden, that reads as
@@ -10566,10 +10577,43 @@ applyCameraVisibility();
 // no-store fetches in this file are: a reassigned img.src that exactly
 // matches the last (now-dead) one is not guaranteed to open a fresh
 // connection rather than replay the failure.
+let camOpenedAt = Date.now(), camPatience = 10000;
 function restartCamera() {
   if (!showCamera) return;
+  camOpenedAt = Date.now();
   $('camimg').src = '';
   $('camimg').src = apiPath('/cam.mjpg?fps=8&_=' + Date.now());
+}
+// NO PICTURE YET is said in the box, and a stream that never delivers one is
+// opened again. Judged on naturalWidth, which is 0 until a first frame has
+// decoded: 'load' fires per frame in one browser and once in another. The
+// patience doubles, so a slow link that needs 15 s for its first frame is not
+// cut off at 10 s for ever.
+setInterval(() => {
+  const el = $('camimg');
+  const waiting = showCamera && !el.naturalWidth;
+  $('camwait').hidden = !waiting;
+  if (!waiting) { camPatience = 10000; return; }
+  if (document.visibilityState !== 'visible') { camOpenedAt = Date.now(); return; }
+  if (Date.now() - camOpenedAt < camPatience) return;
+  camPatience = Math.min(camPatience * 2, 60000);
+  restartCamera();
+}, 1000);
+
+// THE CAMERA IS THE MAIN PICTURE WHILE THERE IS NO CAPTURE DEVICE. With the
+// stick absent the big view can only say it is waiting, and the camera is the
+// one thing that shows the machine. Only on the device being absent, never on
+// No Signal: that is a normal state of a working capture and comes and goes.
+// Whoever presses the swap button has chosen, and is left alone after that.
+function autoCamMain(j) {
+  const v = j.video || {}, c = j.camera || {};
+  const want = showCamera && !reviewing && v.device_present === false
+    && c.state === 'capturing';
+  if (camChosen || want === camAuto) return;
+  camAuto = want;
+  if (document.body.classList.contains('cam-swapped') === want) return;
+  document.body.classList.toggle('cam-swapped', want);
+  applyZoom(true);
 }
 $('opt-camera').checked = showCamera;
 $('opt-camera').onchange = () => {
@@ -10582,6 +10626,7 @@ $('opt-camera').onchange = () => {
 // changes, just which box is big. Not persisted: a glance toggle should
 // start each visit with the VGA capture as the main view.
 $('camswap').onclick = () => {
+  camChosen = true;
   document.body.classList.toggle('cam-swapped');
   // #scroll just changed size and applyZoom's fit math does not know that on
   // its own -- it only runs off a real resize event or a deliberate call
