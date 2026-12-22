@@ -9975,7 +9975,7 @@ class NetJob(object):
         return self._fail("no-net",
                           "nothing arrived from the target, so NET is not up, "
                           "or it cannot reach this host, or the credentials on "
-                          "the card do not match.%s" % detail)
+                          "the card do not match, or C: is full.%s" % detail)
 
     def _leave_net(self):
         """The reboot back, or the sentence that says why there was not one.

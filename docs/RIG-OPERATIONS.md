@@ -265,8 +265,35 @@ every transfer. A restart takes about 75 s. Measured 2026-12-22, free memory:
 | PGSB | 618K | 99K | 43,556K |
 | NOEMM | 533K | none | 43,968K |
 
+**Type nothing for 75 s after a power-on or a restart.** Capitals are typed with
+Shift held, and DOS skips CONFIG.SYS and AUTOEXEC.BAT when it sees Shift at
+"Starting MS-DOS...". The machine then comes up bare: no menu, no sound, no
+network, and "MS-DOS Version 6.22" above the prompt. `vcctrl-boot --check` waits
+by itself. The cure is `vcctrl-boot PGSB`.
+
 By hand: `SET | FIND "CONFIG="` names the profile, and `MEM` shows 0K upper
 memory in NOEMM.
+
+### Switching off when nobody is awake
+
+`harness/vcctrl-off-when-idle --until 14:30` looks once a minute and switches the
+Gateway off only when `rig.gateway2000` is free, nobody has the keyboard, no
+transfer runs, the camera picture stands still and DOS answers a command.
+Otherwise it leaves the machine on and says why. A hung machine (still picture,
+no answer for `--hung-after` minutes) goes off too: keep that longer than any
+batch that draws nothing. From a timer, with the bus settings passed on:
+
+    systemd-run --user --unit=gw-off --on-calendar="2026-12-22 13:00:00" \
+      --setenv=PATH --setenv=WS_AGENT --setenv=WS_STATE_DIR --setenv=WS_NKEY_FILE \
+      --setenv=WS_BIN --setenv=WS_URL -p WorkingDirectory=$PWD \
+      $PWD/harness/vcctrl-off-when-idle --until 14:30 --tell lab
+
+Whoever has the hold must let it end by then, or the switch-off waits for it.
+`--dry-run` switches nothing, but it still types the check.
+
+**A full C: looks like a network fault.** The transfer's first check writes a
+small file, so with no space left it ends as `no-net` (2026-12-22). The screen
+says "Insufficient disk space".
 
 ## Where the rest lives
 

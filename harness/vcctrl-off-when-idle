@@ -1,0 +1,175 @@
+#!/usr/bin/env python3
+"""Switch the Gateway off once nothing is running on it. Needs nobody awake.
+
+    vcctrl-off-when-idle --until 14:30        look every minute, then give up
+    vcctrl-off-when-idle --until 14:30 --dry-run   say it, switch nothing
+
+Made for a timer. It never cuts power on a guess, because a cut during a
+write can damage the card. All of these must hold, in this order:
+
+  1. rig.gateway2000 is free on the bus, and this takes it (unless --no-hold)
+  2. nobody has the keyboard, and no transfer is running
+  3. two room-camera pictures 20 s apart are the same: no game is drawing
+  4. DOS runs a command and answers (vcctrl-boot --check). A batch or a game
+     would not.
+
+A machine whose picture stands still and that has not answered for
+--hung-after minutes counts as hung: that is switched off too, there is
+nothing left to lose. At --until without either, it is LEFT ON and says why.
+
+Exit: 0 off (or already off), 1 left on, 2 the switch-off itself failed.
+"""
+
+import argparse
+import datetime as dt
+import os
+import subprocess
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, os.pardir, "bin"))
+from vcctrl_common import vc, vc_json, grab_camera  # noqa: E402
+
+HOLD = "rig.gateway2000"
+STILL_S = 20
+# Share of pixels that changed clearly. The blinking cursor is about 0.0002
+# of the picture; anything a game draws is far more.
+MOVED = 0.002
+
+
+def say(*a):
+    print(dt.datetime.now().strftime("%H:%M:%S"), *a, flush=True)
+
+
+def run(*cmd):
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+        return r.returncode, (r.stdout + r.stderr).strip()
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return 127, str(exc)
+
+
+def moved(a, b):
+    """The share of the picture that differs between two camera files."""
+    from PIL import Image, ImageChops, ImageFilter
+    ims = [Image.open(p).convert("L").resize((960, 540)).filter(
+        ImageFilter.BoxBlur(1)) for p in (a, b)]
+    hist = ImageChops.difference(*ims).histogram()
+    return sum(hist[16:]) / float(sum(hist))
+
+
+def still():
+    """True, False, or None: could not look."""
+    a = grab_camera("off-a")
+    time.sleep(STILL_S)
+    b = grab_camera("off-b")
+    if not a or not b:
+        return None
+    return moved(a, b) < MOVED
+
+
+def busy():
+    """Why power must not be cut now, or None. Reads only."""
+    if vc_json("lock", "status").get("owner"):
+        return "somebody has the keyboard"
+    if (vc_json("file-status").get("job") or {}).get("running"):
+        return "a transfer is running"
+    s = still()
+    if s is None:
+        return "no fresh camera picture"
+    if not s:
+        return "the picture is moving"
+    return None
+
+
+def look(now, state, hung_after_s):
+    """One look: ("off", why) or ("wait", why). `state` keeps the time since
+    which the picture has stood still without an answer."""
+    why = busy()
+    if why:
+        state.pop("silent", None)
+        return "wait", why
+    code, out = run(os.path.join(HERE, "vcctrl-boot"), "--check", "PGSB")
+    if code in (0, 1):
+        return "off", "DOS is at its prompt"
+    if "somebody else has the keyboard" in out:
+        state.pop("silent", None)
+        return "wait", "somebody has the keyboard"
+    since = state.setdefault("silent", now)
+    if now - since >= hung_after_s:
+        return "off", "hung: still picture, no answer for %d min" % (
+            (now - since) / 60)
+    return "wait", "DOS does not answer"
+
+
+def plug():
+    return vc_json("power", "state").get("power") or {}
+
+
+def switch_off():
+    vc("power", "off")
+    for _ in range(6):
+        time.sleep(5)
+        p = plug()
+        if p.get("on") is False and not p.get("power_mw"):
+            return True
+    return False
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description="Switch the Gateway off once idle.")
+    ap.add_argument("--until", required=True, help="HH:MM today: give up then")
+    ap.add_argument("--hung-after", type=float, default=20, metavar="MIN")
+    ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--no-hold", action="store_true",
+                    help="the caller already has rig.gateway2000")
+    ap.add_argument("--tell", default="", help="bus names, comma-separated")
+    a = ap.parse_args(argv)
+    end = dt.datetime.combine(dt.date.today(),
+                              dt.time(*map(int, a.until.split(":"))))
+    held, state, last, result = a.no_hold, {}, "", None
+    while result is None:
+        try:
+            if plug().get("on") is False:
+                result = 0, "it was already off"
+                break
+            if not held:
+                code, out = run("ws", "hold", HOLD, "--ttl", "2h",
+                                "--reason", "timed switch-off, no agent needed")
+                held = code == 0
+                what, why = "wait", "rig.gateway2000 is taken: " + out[:120]
+            if held:
+                what, why = look(time.time(), state, a.hung_after * 60)
+        except Exception as exc:                # noqa: BLE001  keep trying
+            what, why = "wait", "could not look: %s" % exc
+        say(what, "-", why)
+        last = why
+        if what == "off":
+            if a.dry_run:
+                result = 0, "DRY RUN, would switch off: " + why
+            else:
+                try:
+                    ok = switch_off()
+                except Exception as exc:        # noqa: BLE001
+                    ok, why = False, "%s; %s" % (why, exc)
+                result = ((0, "switched off, 0 mW (%s)" % why) if ok else
+                          (2, "SWITCH-OFF NOT CONFIRMED (%s)" % why))
+        elif dt.datetime.now() >= end:
+            result = 1, "LEFT ON at %s: %s" % (a.until, last)
+        else:
+            time.sleep(60)
+    code, text = result
+    say(text)
+    if held and not a.no_hold:
+        run("ws", "release", HOLD)
+    if not a.dry_run:
+        run("pm", "log", "vcctrl", "Timed switch-off: " + text)
+        for who in filter(None, a.tell.split(",")):
+            run("ws", "send", who, "Gateway timed switch-off: " + text,
+                "--card", "vcctrl")
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -17582,7 +17582,10 @@ def test_vcctrl_boot_only_believes_dos_about_the_profile():
         st["config"] = st.get("lands", "NOEMM")
         return {"ready_s": 80}
     b.vc, b.SETTLE_S = vc, 0
-    b.time = type("T", (), {"sleep": staticmethod(lambda s: None)})
+    slept = []
+    b.time = type("T", (), {"sleep": staticmethod(slept.append),
+                            "time": staticmethod(lambda: 1000.0)})
+    b.vc_json = lambda *a: {"events": st.get("log", [])}
     b.stable_led = lambda n: st["num"]
     b.wait_for_prompt = lambda t: 1.0
     b.select_boot_profile = boot
@@ -17593,10 +17596,60 @@ def test_vcctrl_boot_only_believes_dos_about_the_profile():
     check("a missed digit is not called success", b.main(["noemm"]) == 1)
     check("--check restarts nothing", b.main(["--check", "PGSB"]) == 0
           and len(st["booted"]) == 2)
+    for ev, want in (({"cmd": "power", "detail": "on", "t": 980.0}, 55.0),
+                     ({"cmd": "combo", "detail": "ctrl alt delete",
+                       "t": 990.0}, 65.0),
+                     ({"cmd": "power", "detail": "off", "t": 990.0}, 0),
+                     ({"cmd": "type", "detail": "delete", "t": 990.0}, 0)):
+        st["log"], slept[:] = [ev], []
+        b.main(["--check", "PGSB"])
+        check("--check waits out a boot: %s %s" % (ev["cmd"], ev["detail"]),
+              slept[0] == want, slept[:1])
     for lamp in ("dead", "always"):
         st["lamp"] = lamp
         check("a light that is %s: could not tell" % lamp,
               b.main(["--check", "PGSB"]) == 2)
+
+
+def test_the_timed_switch_off_never_cuts_a_running_machine():
+    """vcctrl-off-when-idle runs on a timer with no agent awake, so its only
+    judge is this order: keyboard, transfer, picture, then DOS answering."""
+    import importlib.machinery as _m
+    import importlib.util as _u
+    print("\nvcctrl-off-when-idle: power is cut only at an answering prompt")
+    path = os.path.join(HERE, os.pardir, "harness", "vcctrl-off-when-idle")
+    spec = _u.spec_from_loader("vcctrl_off", _m.SourceFileLoader(
+        "vcctrl_off", path))
+    o = _u.module_from_spec(spec)
+    spec.loader.exec_module(o)
+    st = {"owner": None, "running": False, "still": True, "boot": (0, "")}
+    o.vc_json = lambda *a: ({"owner": st["owner"]} if a[0] == "lock" else
+                            {"job": {"running": st["running"]}})
+    o.still = lambda: st["still"]
+    o.run = lambda *a: st["boot"]
+    look = lambda now=0, seen=None: o.look(now, {} if seen is None else seen,
+                                           1200)[0]
+    check("DOS answers: off", look() == "off")
+    st["boot"] = (1, "")
+    check("DOS answers in another profile: off", look() == "off")
+    for key, bad, good in (("owner", "dosags", None), ("running", True, False),
+                           ("still", False, True), ("still", None, True)):
+        st[key] = bad
+        check("%s=%r: wait" % (key, bad), look() == "wait")
+        st[key] = good
+    st["boot"] = (2, "nothing answers")
+    seen = {}
+    check("no answer: wait", look(0, seen) == "wait"
+          and look(1199, seen) == "wait")
+    check("no answer for 20 min on a still picture: off as hung",
+          look(1200, seen) == "off")
+    seen = {}
+    look(0, seen)
+    st["still"] = False
+    look(600, seen)
+    st["still"] = True
+    check("a picture that moved in between starts the count again",
+          look(1300, seen) == "wait")
 
 
 def test_a_hidden_tab_closes_its_picture_streams():

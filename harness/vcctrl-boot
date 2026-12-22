@@ -26,7 +26,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, os.pardir, "bin"))
 from vcctrl_common import (  # noqa: E402
-    vc, stable_led, select_boot_profile, wait_for_prompt, set_lock_owner)
+    vc, vc_json, stable_led, select_boot_profile, wait_for_prompt, set_lock_owner)
 
 # The order of the menu in the g2k repo's CONFIG.SYS. A machine of its own
 # menu can pass NAME=DIGIT.
@@ -35,6 +35,25 @@ MENU = {"PGSB": 1, "PGADLIB": 2, "PGGUS": 3, "VIBRA": 4, "NET": 5,
 LAMP = "C:\\DRIVERS\\CELLDONE.COM"
 OWNER = "vcctrl-boot"
 SETTLE_S = 3.0
+BOOT_S = 75      # power-on or Ctrl-Alt-Del to the prompt, measured
+
+
+def boot_left(now):
+    """Seconds until a boot that has just begun must be over, 0 if none has.
+
+    A check typed into a boot does harm: capitals are typed with Shift down,
+    and DOS skips CONFIG.SYS and AUTOEXEC.BAT if it sees Shift at "Starting
+    MS-DOS...". That happened 2026-12-22, 17 s after a power-on."""
+    try:
+        ev = vc_json("input-log", "--from", str(int(now - BOOT_S)),
+                     "--limit", "1000").get("events") or []
+    except Exception as exc:                    # noqa: BLE001
+        sys.stderr.write("could not read the input log: %s\n" % exc)
+        return 0
+    t = [e["t"] for e in ev if e.get("cmd") in ("combo", "power")
+         and ("delete" in str(e.get("detail"))
+              or e.get("detail") in ("on", "cycle"))]
+    return max(0, max(t) + BOOT_S - now) if t else 0
 
 
 def num_off():
@@ -95,11 +114,12 @@ def main(argv=None):
                       "answers. Look at the camera.")
                 return 2
             print("  prompt back after %.0f s" % r["ready_s"])
-        # Long enough for a boot still in AUTOEXEC: a transfer says it is
-        # finished while one is running (15 s was too short, 2026-12-22).
-        elif wait_for_prompt(60) is None:
-            print("COULD NOT TELL: nothing answers the keyboard.")
-            return 2
+        else:
+            # A transfer says it is finished while its last boot is running.
+            time.sleep(boot_left(time.time()))
+            if wait_for_prompt(60) is None:
+                print("COULD NOT TELL: nothing answers the keyboard.")
+                return 2
         got = running(name)
     finally:
         vc("lock", "release", "--as", OWNER, check=False)
