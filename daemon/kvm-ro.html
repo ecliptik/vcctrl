@@ -2178,12 +2178,14 @@ function showWorkNote(note) {
 }
 function pill(id, cls, text) {
   if (id === 'p-video') {
-    const LABEL = {LOCKED:'ACTIVE', NOSIGNAL:'NO SIGNAL', FROZEN:'NO SIGNAL'};
+    const LABEL = {LOCKED:'ACTIVE', NOSIGNAL:'NO SIGNAL', FROZEN:'NO SIGNAL',
+                   UNAVAILABLE:'NO CAPTURE'};
     const raw = String(text).replace(/^video\s*/, '').toUpperCase();
     const w = LABEL[raw] || raw;
     $('state').querySelector('span').textContent = w;
     stateWord = 'Video: ' + String(text).replace(/^video\s*/, '');
-    setLamp('state', cls === 'on' ? 'on' : cls === 'off' ? 'bad' : 'warn',
+    setLamp('state', cls === 'on' ? 'on' : cls === 'off' ? 'bad'
+                   : cls === 'plain' ? '' : 'warn',
             stateWord);
     return;
   }
@@ -2234,7 +2236,9 @@ async function pollState() {
     veilHidden = false;
     hideStale();
   } else {
-    pill('p-video','mid','video ' + (v.state||'?'));
+    if (v.state === 'unavailable' && v.device_present === false)
+      pill('p-video', 'plain', 'no capture stick');
+    else pill('p-video', 'mid', 'video ' + (v.state || '?'));
     const t = deviceTrouble(v);
     const uni = v.state === 'frozen' ? uniformFrame() : null;
     $('veil-title').textContent = t ? t[0]

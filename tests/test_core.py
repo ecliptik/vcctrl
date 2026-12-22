@@ -17539,6 +17539,15 @@ def test_camera_restarts_itself_and_every_picture_carries_its_age():
     for say_ in ("The monitor is dark", "The camera is not plugged in",
                  "The camera stopped, restarting it", "No connection to "):
         check("the page can say %r" % say_, say_ in page)
+    show = page[page.index("async function showCamPicture"):]
+    show = show[:show.index("\n}\n")]
+    check("each camera picture is freed at once, not left to the browser",
+          "bmp.close()" in show and "new Image" not in show
+          and "createObjectURL" not in show)
+    for name, src in (("kvm.html", page), ("kvm-ro.html", ro)):
+        check("%s: a missing stick is not shown as the machine being "
+              "unavailable" % name,
+              "UNAVAILABLE:'NO CAPTURE'" in src and "no capture stick" in src)
 
 
 def test_vcctrl_boot_only_believes_dos_about_the_profile():

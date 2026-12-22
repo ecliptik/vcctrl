@@ -982,7 +982,7 @@
     transform:translateX(-100%); white-space:nowrap; padding:1px 6px; font-size:11px;
     font-variant-numeric:tabular-nums; }
   #camage.old { background:#7a4a00; }
-  #camoverlay.nopic #camimg { visibility:hidden; }  /* its broken-image icon */
+  #camoverlay.nopic #camimg { visibility:hidden; }
   #camwait[hidden], #camage[hidden] { display:none; }
   /* #camoverlay #camimg, not #camimg alone: "#stage img" above (ID + type,
      specificity 1-0-1) outranks a bare "#camimg" (1-0-0) regardless of
@@ -994,6 +994,7 @@
      frame, not filling the box at the cost of cropping the edges off it. */
   #camoverlay #camimg {
     display:block; width:100%; height:100%; object-fit:contain;
+    image-rendering:auto;   /* a photo, not the capture's hard pixels */
     /* NO transform:rotate(180deg) here -- the camera was physically mounted
        upside down and this rule used to correct that with a software flip
        (cheap here, one composited transform, versus a flip on the capture
@@ -2775,7 +2776,8 @@
            false is what let a full drag gesture reach dragCorner() at all. -->
       <div id="camnotes"><span id="camwait" role="status" hidden></span><span
         id="camage" title="Age of this picture" hidden></span></div>
-      <img id="camimg" src="" alt="camera view of the hardware" draggable="false">
+      <canvas id="camimg" width="640" height="480" role="img"
+        aria-label="camera view of the hardware"></canvas>
     </div>
     <!-- A SIBLING, NOT A CHILD OF #camoverlay. Swap trades which of
          #camoverlay/#scroll is the small corner box -- a button living
@@ -3737,6 +3739,7 @@ function gotFrame() {
 // iOS tab, a dropped multipart stream, a socket that opened and delivers
 // nothing. Two seconds is about three missed frames at the rate we run.
 let stateWord = '';
+let stateAlone = false;      // no capture stick: say nothing of its frames
 setInterval(() => {
   const live = xport !== 'connecting' && Date.now() - lastFrameAt < 2000;
   const el = $('state');
@@ -3749,7 +3752,7 @@ setInterval(() => {
     ? 'receiving frames · last ' + Math.round(Date.now() - lastFrameAt) + ' ms ago'
     : xport === 'connecting' ? 'connecting…'
     : 'no frames in the last 2 s';
-  el.title = (stateWord ? stateWord + '\n' : '') + here;
+  el.title = stateAlone ? stateWord : (stateWord ? stateWord + '\n' : '') + here;
 }, 700);
 
 // ── RATE CONTROL: ASK FOR WHAT IS GETTING THROUGH ────────────────────────
@@ -8383,7 +8386,10 @@ function pill(id, cls, text) {
     // harness branches on it and it is in the API, the tests and the docs.
     // Changing what a reader sees is a presentation decision; changing what a
     // caller receives is a contract change, and these are not the same edit.
-    const LABEL = {LOCKED:'ACTIVE', NOSIGNAL:'NO SIGNAL', FROZEN:'NO SIGNAL'};
+    // UNAVAILABLE is about the capture device, never the machine, and beside
+    // the machine's name it read as the machine (owner, 2026-12-22).
+    const LABEL = {LOCKED:'ACTIVE', NOSIGNAL:'NO SIGNAL', FROZEN:'NO SIGNAL',
+                   UNAVAILABLE:'NO CAPTURE'};
     const raw = String(text).replace(/^video\s*/, '').toUpperCase();
     const w = LABEL[raw] || raw;
     // ONE STYLE FOR THE WHOLE ROW. This was a coloured word with a dot in
@@ -8400,7 +8406,8 @@ function pill(id, cls, text) {
     // "the daemon says locked" and "frames are arriving", which are different
     // facts and both true.
     stateWord = 'Video: ' + String(text).replace(/^video\s*/, '');
-    setLamp('state', cls === 'on' ? 'on' : cls === 'off' ? 'bad' : 'warn',
+    setLamp('state', cls === 'on' ? 'on' : cls === 'off' ? 'bad'
+                   : cls === 'plain' ? '' : 'warn',
             stateWord);
     return;
   }
@@ -8444,7 +8451,9 @@ async function pollState() {
   let j;
   const t0 = performance.now();
   try { j = await (await fetch(apiPath('/state.json'))).json(); }
-  catch (e) { pill('p-video','off','daemon unreachable'); return; }
+  catch (e) {
+    pill('p-video','off','daemon unreachable'); stateAlone = false; return;
+  }
   // Smoothed round trip on a request that was happening anyway. It answers
   // "is this feeling slow because of the link" without anyone running
   // anything, and it is the number that went 290 ms -> 20 ms when the
@@ -8470,6 +8479,7 @@ async function pollState() {
   const digitalFrozen = v.state === 'frozen' && v.analog === false;
   if (v.state === 'locked' || digitalFrozen) {
     pill('p-video','on','video locked');
+    stateAlone = false;
     // A real picture ends the choice: the next outage starts with the notice
     // shown rather than silently suppressed by a decision made an hour ago.
     liveAnyway = false;
@@ -8486,7 +8496,19 @@ async function pollState() {
     veilHidden = false;
     hideStale();
   } else {
-    pill('p-video','mid','video ' + (v.state||'?'));
+    // No stick fitted is a known state, not a doubt or a fault of the machine,
+    // so it gets neither the yellow nor the "?".
+    if (v.state === 'unavailable' && v.device_present === false) {
+      const cam = showCamera && (j.camera || {}).state === 'capturing';
+      pill('p-video', 'plain', cam ? 'camera only' : 'no capture stick');
+      stateWord = 'No capture stick is plugged in'
+                + (cam ? ', this is the room camera' : '');
+      stateAlone = true;
+      $('state').title = stateWord;
+    } else {
+      pill('p-video', 'mid', 'video ' + (v.state || '?'));
+      stateAlone = false;
+    }
     // FROZEN READS AS NO SIGNAL, and that is not a euphemism. Live analog
     // capture never repeats a frame: sampling noise makes every frame differ,
     // measured at a mean absolute difference of about 1 with peaks near 40 on
@@ -8595,7 +8617,10 @@ async function pollState() {
   if (j.build && BUILD !== '__' + 'BUILD__' && j.build !== BUILD)
     $('stalebar').classList.add('show');
 
-  lamps(j.leds, v.state, j.input_verified, j.capslock_tracked);
+  // Without a stick the capture says nothing about the machine, so it is no
+  // reason to call the lock lights old.
+  lamps(j.leds, v.device_present === false ? null : v.state,
+        j.input_verified, j.capslock_tracked);
   // Only while HELD. "input free · link unproven" was two facts in one chip,
   // one of them permanent and neither urgent -- and the operator read it as
   // "Linux Unproven", which is what a label nobody can parse looks like from
@@ -9744,7 +9769,7 @@ function applyZoom(recentre) {
       $('camoverlay').classList.remove('zoomed');
     } else {
       const co = $('camoverlay');
-      const cnw = ci.naturalWidth || 640, cnh = ci.naturalHeight || 480;
+      const cnw = ci.width, cnh = ci.height;
       let cscale = 0, cpw = 0, cph = 0;
       for (let pass = 0; pass < 2; pass++) {
         const CW = co.clientWidth, CH = co.clientHeight;
@@ -9845,7 +9870,7 @@ function showCapture() {
     let size = capSize();
     if (document.body.classList.contains('cam-swapped')) {
       const ci = $('camimg');
-      size = ci.naturalWidth ? ci.naturalWidth + '×' + ci.naturalHeight : null;
+      size = ci.dataset.drawn ? ci.width + '×' + ci.height : null;
     }
     b.textContent = size ? 'Original: ' + size : 'Original: actual resolution';
   }
@@ -10594,7 +10619,6 @@ let camTakenAt = 0;        // when it was taken, on this browser's clock
 let camAsked = 0;          // when this loop last had an answer, or began
 let camSays = {};          // the camera's own state, from the last answer
 let camDark = false;       // the picture itself is black
-let camUrl = '';
 const camNap = ms => new Promise(r => setTimeout(r, ms));
 
 function stopCamera() {
@@ -10646,19 +10670,26 @@ async function camOnce(run) {
 
 // The old picture stays up until the new one has decoded, so nothing blinks,
 // and a damaged one is never shown.
+//
+// ONE CANVAS, AND EACH PICTURE FREED AT ONCE. This was a new Image() on a blob
+// URL per picture, and WebKit keeps the decoded copies (8 MB each at 1080p)
+// until it gets round to them: measured in WebKit over 5 minutes, the page took
+// 480 to 990 MB that way, 363 to 388 MB this way, 210 MB with the camera off.
+// Safari reloaded the page "because a problem occurred" the same night.
 async function showCamPicture(blob) {
-  const el = $('camimg'), url = URL.createObjectURL(blob);
-  const next = new Image();
-  const ok = await new Promise(r => {
-    next.onload = () => r(true); next.onerror = () => r(false); next.src = url;
-  });
-  if (!ok) { URL.revokeObjectURL(url); return false; }
-  const resized = el.naturalWidth !== next.naturalWidth
-               || el.naturalHeight !== next.naturalHeight;
-  judgeCamDark(next);
-  el.src = url;
-  if (camUrl) URL.revokeObjectURL(camUrl);
-  camUrl = url;
+  const el = $('camimg');
+  let bmp;
+  try { bmp = await createImageBitmap(blob); } catch (e) { return false; }
+  const resized = !el.dataset.drawn
+               || el.width !== bmp.width || el.height !== bmp.height;
+  if (resized) { el.width = bmp.width; el.height = bmp.height; }
+  judgeCamDark(bmp);
+  // willReadFrequently keeps the canvas in ordinary memory: the version whose
+  // memory was measured flat over 11 minutes.
+  el.getContext('2d', {alpha: false, willReadFrequently: true})
+    .drawImage(bmp, 0, 0);
+  bmp.close();
+  el.dataset.drawn = '1';
   if (resized) setTimeout(() => applyZoom(true), 50);
   return true;
 }
@@ -10669,13 +10700,13 @@ async function showCamPicture(blob) {
 // 37 with a few lines of DOS text. Looked at once a second.
 const CAM_DARK_MAX = 14;
 let camDarkAt = 0;
+const camSmall = document.createElement('canvas');
+camSmall.width = 64; camSmall.height = 36;
 function judgeCamDark(im) {
   if (Date.now() - camDarkAt < 1000) return;
   camDarkAt = Date.now();
   try {
-    const c = document.createElement('canvas');
-    c.width = 64; c.height = 36;
-    const g = c.getContext('2d', {willReadFrequently: true});
+    const g = camSmall.getContext('2d', {willReadFrequently: true});
     g.imageSmoothingQuality = 'high';
     g.drawImage(im, 0, 0, 64, 36);
     const d = g.getImageData(0, 0, 64, 36).data;
