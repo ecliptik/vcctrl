@@ -95,7 +95,9 @@ def main(argv=None):
                       "answers. Look at the camera.")
                 return 2
             print("  prompt back after %.0f s" % r["ready_s"])
-        elif wait_for_prompt(15) is None:
+        # Long enough for a boot still in AUTOEXEC: a transfer says it is
+        # finished while one is running (15 s was too short, 2026-12-22).
+        elif wait_for_prompt(60) is None:
             print("COULD NOT TELL: nothing answers the keyboard.")
             return 2
         got = running(name)
