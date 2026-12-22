@@ -70,11 +70,28 @@ compare a fresh `vcctrl_camera_shot()` frame against what the KVM page
 shows before trusting either one's orientation, rather than assuming this
 paragraph is still current.
 
+## What the web page does with it (since 2026-12-21)
+
+The owner's rule: the camera is viewable whenever the Pi and vcctrld run,
+whatever the target, the capture stick or a running job does, and its box is
+never blank. So the page asks for one picture at a time from `/cam.jpg` (not
+the stream below), about 8 a second. Every reply has `X-Frame-Age`,
+`X-Frame-Seq`, `X-Camera-State` and `X-Camera-Present`; `?seq=N` gets a 204
+when there is nothing newer, and 503 means no picture has ever arrived. The
+page shows the age ("live" or "12s old") and says what is wrong.
+
+**A black picture is usually a black monitor in a dark room, not a dead
+camera.** That is what the owner saw while the Gateway hung on 2026-12-21, and
+the page now says "The monitor is dark" for it. `last_frame_age_s` in
+`vcctrl_camera_state()` tells the two apart.
+
+The daemon replaces the camera's process when it exits, and also when it is
+open but has sent nothing for 10 s (`quiet_restarts`).
+
 ## The other, HTTP-only path: `/cam.mjpg` -- USE THIS ROUTINELY, not just as a last resort
 
-`kvm.html`'s live browser overlay does NOT go through these tools or
-through a WebSocket -- `daemon/vcweb.py`'s `/cam.mjpg` route is the camera
-feed's ONLY transport (see that route's own comment), an MJPEG multipart
+`daemon/vcweb.py`'s `/cam.mjpg` route is the camera's continuous stream, for
+recording a round or fetching from a shell: an MJPEG multipart
 stream served straight from `CameraCapability._latest()`. Before
 `vcctrl_camera_shot()` existed, the only way to pull one frame as an agent
 was to fetch a chunk of `https://<web-base>/cam.mjpg` directly with

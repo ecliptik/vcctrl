@@ -830,6 +830,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, WSPROBE, "text/html; charset=utf-8")
             if path == "/stream.mjpg":
                 return self._mjpeg()
+            if path == "/cam.jpg":
+                return self._cam_jpg()
             if path == "/cam.mjpg":
                 # The second, discretionary camera overlay -- deliberately its
                 # own multipart route rather than a kind on /ws (see the
@@ -883,10 +885,9 @@ class Handler(BaseHTTPRequestHandler):
         Slower to first frame than the socket and it cannot carry input, so the
         page uses it only when the socket has not delivered.
 
-        Also serves the discretionary second-camera overlay (`capname=
-        "camera"`, /cam.mjpg) -- that feed has no WebSocket path at all (see
-        the /cam.mjpg route comment), so this is its ONLY transport, not a
-        fallback. Reads via `cap._latest()`, a (timestamp, jpeg_bytes) pair
+        Also serves the second camera as a stream (`capname="camera"`,
+        /cam.mjpg), for recording a round; the page itself uses /cam.jpg
+        (see _cam_jpg). Reads via `cap._latest()`, a (timestamp, jpeg_bytes) pair
         that both VideoCapability and CameraCapability implement, rather than
         reaching into `vid.ring` directly, so this loop does not need to know
         which capability it was handed.
@@ -961,6 +962,34 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             with self.cap.lock:
                 setattr(self.cap, counter, getattr(self.cap, counter) - 1)
+
+    def _cam_jpg(self):
+        """One picture from the room camera, with its age. What the page uses.
+
+        A multipart <img> cannot tell the page that it stopped: a stalled
+        stream keeps its last picture up and reports nothing. Asked for one at
+        a time, every picture brings its age and the camera's state, and a
+        request that fails is itself the answer.
+
+        ?seq=N is the picture the caller already has: when there is no newer
+        one the reply is 204 with the same headers. 503 means no picture has
+        ever arrived. ?v= tells viewers apart, for cam_viewers only. Private
+        page only, like /cam.mjpg.
+        """
+        cam = self.cap.camera()
+        if cam is None:
+            return self._json({"error": "no camera capability"}, 404)
+        q = {}
+        for part in self.path.partition("?")[2].split("&"):
+            k, _, v = part.partition("=")
+            q[k] = v
+        self.cap.cam_seen(q.get("v", "")[:16])
+        seq, frame, headers = cam.look()
+        if frame is None:
+            return self._json({"error": "no picture yet"}, 503, headers)
+        if q.get("seq") == str(seq):
+            return self._send(204, b"", "image/jpeg", headers)
+        return self._send(200, frame, "image/jpeg", headers)
 
     # -- websocket ----------------------------------------------------------
 
@@ -1301,6 +1330,7 @@ class WebCapability(object):
         self.clients = 0
         # Separate from self.clients on purpose -- see _mjpeg()'s comment.
         self.cam_clients = 0
+        self._cam_polls = {}            # viewer id -> when it last asked
         self.ws_opened = 0
         self.ws_closed = 0
         self.ws_last_error = None
@@ -1400,6 +1430,17 @@ class WebCapability(object):
 
     def camera(self):
         return self.registry.caps.get("camera")
+
+    def cam_seen(self, viewer):
+        """Note a page that asked for /cam.jpg (None: only count), and say how
+        many did in the last 5 s."""
+        now = time.time()
+        with self.lock:
+            if viewer is not None:
+                self._cam_polls[viewer] = now
+            self._cam_polls = {k: t for k, t in self._cam_polls.items()
+                               if now - t < 5.0}
+            return len(self._cam_polls)
 
     def _absent_reason(self, cap_name):
         """Why `cap_name` is missing from self.registry.caps -- disabled (a
@@ -1648,7 +1689,7 @@ class WebCapability(object):
                 # failure" distinction Registry itself draws.
                 "camera": (self.camera()._state() if self.camera()
                            else {"state": "unavailable"}),
-                "cam_viewers": self.cam_clients,
+                "cam_viewers": self.cam_clients + self.cam_seen(None),
                 "ws": {"opened": self.ws_opened, "closed": self.ws_closed,
                        "dropped": self.ws_dropped,
                        "sent_frames": self.ws_sent_frames,

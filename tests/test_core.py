@@ -3074,7 +3074,7 @@ def test_page_never_bypasses_the_profile_prefix():
         h = f.read()
 
     endpoints = ("keymap.json", "timeline.json", "frame.jpg", "shot.jpg",
-                "lastgood.jpg", "buffer.avi", "pulled", "cam.mjpg")
+                "lastgood.jpg", "buffer.avi", "pulled", "cam.jpg")
     bad = []
     for name in endpoints:
         # Single/double quote only -- a backtick before the name is a
@@ -17395,6 +17395,129 @@ def test_camera_controls_are_set_in_order_and_a_refusal_is_kept():
         os.unlink(p)
 
 
+def test_camera_restarts_itself_and_every_picture_carries_its_age():
+    """The owner's rule, 2026-12-21: the camera is viewable whenever the Pi
+    and vcctrl run, with an age on the picture. Three things this pins: a
+    camera process that is open but silent is replaced (only an exit was, so
+    a hung one kept its last picture up for ever), /cam.jpg says how old its
+    picture is and what state the camera is in, and the watchdog outlives a
+    fault in one pass. A fake ffmpeg stands in for the camera."""
+    import tempfile
+    import urllib.error
+    import urllib.request
+    sys.path.insert(0, os.path.join(HERE, os.pardir, "daemon"))
+    import vcweb
+    print("\nCameraCapability: silent camera replaced, /cam.jpg carries an age")
+    d = tempfile.mkdtemp()
+    mode = os.path.join(d, "mode")
+    dev = os.path.join(d, "dev")
+    open(dev, "w").close()
+
+    def say(m):
+        with open(mode, "w") as f:
+            f.write(m)
+
+    fake = os.path.join(d, "ffmpeg")
+    with open(fake, "w") as f:
+        f.write("#!%s\nimport os, sys, time\nwhile True:\n"
+                "    m = open(%r).read()\n"
+                "    if m == 'exit': sys.exit(1)\n"
+                "    if m == 'run': os.write(1, b'\\xff\\xd8' + b'pic' * 50 + b'\\xff\\xd9')\n"
+                "    time.sleep(0.05)\n" % (sys.executable, mode))
+    os.chmod(fake, 0o755)
+
+    def until(cond, secs=12.0):
+        end = time.time() + secs
+        while time.time() < end:
+            if cond():
+                return True
+            time.sleep(0.05)
+        return False
+
+    cam = vcctrld.CameraCapability(None)
+    cam.DEVICE, cam.CONTROLS, cam.QUIET_RESTART_S = dev, {}, 1.0
+
+    class Reg(object):
+        caps = {"camera": cam}
+
+        def execute(self, req):
+            return {}
+
+    web = vcweb.WebCapability(Reg(), "127.0.0.1", 0)
+    old = os.environ["PATH"]
+    os.environ["PATH"] = d + os.pathsep + old
+    say("quiet")
+    web.start()
+    base = "http://127.0.0.1:%d" % web.httpd.server_address[1]
+
+    def get(q="?v=a"):
+        try:
+            r = urllib.request.urlopen(base + "/cam.jpg" + q, timeout=5)
+        except urllib.error.HTTPError as e:
+            r = e
+        return r.status, r.headers, r.read()
+
+    try:
+        cam.start()
+        code, h, _ = get()
+        check("before any picture: 503, with the camera's state",
+              code == 503 and h["X-Camera-State"], (code, dict(h)))
+        say("run")
+        check("pictures arrive", until(lambda: cam.frames_total > 2))
+        code, h, body = get("?v=a")
+        check("a picture comes with an age, a number and the state",
+              code == 200 and len(body) == 154
+              and 0 <= float(h["X-Frame-Age"]) < 1.0
+              and int(h["X-Frame-Seq"]) > 0
+              and h["X-Camera-Present"] == "1", (code, dict(h)))
+        check("the page counts as one viewer, however often it asks",
+              get("?v=a")[0] == 200 and web.cam_seen(None) == 1)
+        say("quiet")
+        time.sleep(0.2)
+        first, spawns, seq = cam.proc, cam.spawns, cam.seq
+        code, h, body = get("?v=a&seq=%d" % seq)
+        check("nothing newer: 204 and no bytes, still with the age",
+              code == 204 and body == b"" and h["X-Frame-Age"], (code, body))
+        check("a silent camera is replaced, not left open",
+              until(lambda: cam.spawns > spawns)
+              and first.poll() is not None, cam._state())
+        check("and says why", "restarted" in (cam.last_error or ""),
+              cam.last_error)
+        check("the last picture is still there, and its age grows",
+              float(get()[1]["X-Frame-Age"]) >= 1.0)
+        say("run")
+        check("a picture ends the row of restarts",
+              until(lambda: cam.seq > seq and cam.quiet_restarts == 0))
+        real, blown = cam._acquire, []
+
+        def boom():
+            blown.append(1)
+            cam._acquire = real
+            raise RuntimeError("one bad pass")
+        cam._acquire = boom
+        cam._release()
+        n = cam.frames_total
+        check("a fault in one pass does not end the watchdog",
+              until(lambda: blown and cam.frames_total > n + 2), cam._state())
+        os.unlink(dev)
+        check("an unplugged camera is named as absent",
+              get()[1]["X-Camera-Present"] == "0")
+    finally:
+        cam.stop()
+        web.stop()
+        os.environ["PATH"] = old
+
+    root = os.path.join(HERE, os.pardir, "daemon")
+    pub = open(os.path.join(root, "vcweb_public.py"), encoding="utf-8").read()
+    ro = open(os.path.join(root, "kvm-ro.html"), encoding="utf-8").read()
+    check("the public page has no camera route",
+          "/cam.jpg" not in pub and "/cam.jpg" not in ro)
+    page = open(os.path.join(root, "kvm.html"), encoding="utf-8").read()
+    for say_ in ("The monitor is dark", "The camera is not plugged in",
+                 "The camera stopped, restarting it", "No connection to "):
+        check("the page can say %r" % say_, say_ in page)
+
+
 def test_a_hidden_tab_closes_its_picture_streams():
     """Reported 2026-10-18: returning to a web KVM tab replayed every frame
     it had missed, fast, until it caught up with now. Measured on the live
@@ -17419,7 +17542,7 @@ def test_a_hidden_tab_closes_its_picture_streams():
     check("suspendStreams exists", fn is not None)
     fb = fn.group(1) if fn else ""
     for what in ("dropSocket();", "dropH264Socket();", "img.src = ''",
-                 "$('camimg').src = ''"):
+                 "stopCamera();"):
         check("suspendStreams closes %s" % what, what in fb, fb)
     check("the <img>'s error handler is detached before its src is cleared "
           "(or the cleared stream would restart itself)",

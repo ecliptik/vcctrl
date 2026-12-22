@@ -7090,9 +7090,15 @@ class CameraCapability(Capability):
     DEVICE = CFG.default("capabilities.camera.settings.device", "/dev/video0")
 
     # How long the process can go without a frame before it's reported as
-    # nosignal. Unlike VideoCapability's NOSIGNAL_AFTER_S, this never
-    # triggers a respawn -- see _watchdog.
+    # nosignal.
     NOSIGNAL_AFTER_S = 2.0
+
+    # How long an open camera may stay silent before its process is replaced.
+    # Until 2026-12-21 only an exit was: a process that hung with the device
+    # open kept its last picture up for ever. The wait doubles while the
+    # replacements stay silent too, up to QUIET_RESTART_MAX_S.
+    QUIET_RESTART_S = 10.0
+    QUIET_RESTART_MAX_S = 60.0
 
     # UVC controls to set before each spawn, as {name: value} in the order
     # given (v4l2-ctl names: auto_exposure, exposure_time_absolute, ...).
@@ -7124,6 +7130,7 @@ class CameraCapability(Capability):
         self.last_error = None
         self.spawn_t = 0.0
         self.fast_failures = 0
+        self.quiet_restarts = 0         # in a row, cleared by a frame
         self.seq = 0
 
     # -- device lifecycle -----------------------------------------------
@@ -7157,11 +7164,13 @@ class CameraCapability(Capability):
         self.controls_error = "; ".join(errors) or None
 
     def _acquire(self):
+        # Outside the lock: v4l2-ctl can take seconds per control, and every
+        # reader of the latest picture needs that lock.
+        if self.CONTROLS and not self.owned:
+            self._set_controls()
         with self.lock:
             if self.owned:
                 return True
-            if self.CONTROLS:
-                self._set_controls()
             try:
                 self.proc = subprocess.Popen(
                     ["ffmpeg", "-hide_banner", "-loglevel", "error",
@@ -7241,6 +7250,7 @@ class CameraCapability(Capability):
             self.seq += 1
             self.last_frame = frame
             self.last_frame_t = now
+            self.quiet_restarts = 0
 
     def _latest(self):
         """(timestamp, jpeg_bytes) of the newest frame, or (None, None) --
@@ -7250,62 +7260,110 @@ class CameraCapability(Capability):
             return (self.last_frame_t, self.last_frame) if self.last_frame \
                 else (None, None)
 
+    def look(self):
+        """The newest picture and what to say about it, for /cam.jpg: (seq,
+        jpeg or None, headers). Read under one lock, so the age belongs to
+        the picture beside it."""
+        with self.lock:
+            seq, frame, t, state = (self.seq, self.last_frame,
+                                    self.last_frame_t, self.state)
+        h = {"X-Camera-State": state,
+             "X-Camera-Present": "1" if os.path.exists(self.DEVICE) else "0",
+             "X-Frame-Seq": str(seq)}
+        if frame is not None:
+            h["X-Frame-Age"] = "%.3f" % max(0.0, time.time() - t)
+        return seq, frame, h
+
     def _watchdog(self):
-        """Liveness, not a clock -- same rule as video/audio (sec. 4.5).
+        """Keep the camera running for as long as the daemon does.
+
+        The owner's rule, 2026-12-21: the camera is viewable whenever the Pi
+        and vcctrl run. So nothing ends this loop but stop(): a fault in one
+        pass is recorded and the next pass still happens.
+        """
+        while self.running:
+            time.sleep(0.5)
+            try:
+                self._watch_once()
+            except Exception as exc:
+                self.last_error = errstr(exc, "watchdog: ")
+                self._publish("camera.watchdog_error", error=self.last_error)
+                time.sleep(2.0)
+
+    def _watch_once(self):
+        """One pass: open it if it is not open, replace it if it exited, and
+        replace it if it is open but silent.
 
         Unlike VideoCapability, there is no legitimate steady state where
         this process stays alive and produces nothing: a UVC webcam that is
         open delivers frames whether or not anything interesting is in
-        frame, the same way AudioCapability's device delivers samples
-        whether or not anything is playing. So an alive-but-quiet stream is
-        reported (state "nosignal") but, deliberately, never forces a
-        respawn on its own -- only a process exit does, exactly as for video
-        and audio.
+        frame. So silence is a fault here, and gets the same cure as an exit.
         """
-        while self.running:
-            time.sleep(0.5)
-            with self.lock:
-                owned, proc = self.owned, self.proc
-                age = (time.time() - self.last_frame_t) if self.last_frame_t \
-                    else (time.time() - self.spawn_t if self.spawn_t else None)
-                state = self.state
-            if not owned:
-                # See VideoCapability._watchdog's own comment on this branch
-                # -- same bug, same fix: a failed _acquire() (as opposed to a
-                # process that started and later died, handled below) used to
-                # leave this capability wedged forever with no retry.
-                if self._started and self.running:
-                    if not self._acquire():
-                        with self.lock:
-                            self.fast_failures = min(self.fast_failures + 1, 5)
-                            fails = self.fast_failures
-                        self._publish("camera.acquire_retry_failed",
-                                     error=self.last_error, fast_failures=fails)
-                        time.sleep(min(30.0, 2.0 ** fails))
-                continue
-            if proc is not None and proc.poll() is not None:
-                lifetime = time.time() - self.spawn_t
-                with self.lock:
-                    self.fast_failures = (self.fast_failures + 1
-                                          if lifetime < 5.0 else 0)
-                    fails = self.fast_failures
-                self._publish("camera.wedged", rc=proc.returncode,
-                              lifetime_s=round(lifetime, 2),
-                              fast_failures=fails)
-                self._release()
-                if fails:
+        with self.lock:
+            owned, proc = self.owned, self.proc
+            quiet_s = time.time() - max(self.last_frame_t, self.spawn_t)
+            patience = min(self.QUIET_RESTART_S * 2 ** self.quiet_restarts,
+                           self.QUIET_RESTART_MAX_S)
+            age = (time.time() - self.last_frame_t) if self.last_frame_t \
+                else (time.time() - self.spawn_t if self.spawn_t else None)
+            state = self.state
+        if not owned:
+            # See VideoCapability._watchdog's own comment on this branch
+            # -- same bug, same fix: a failed _acquire() (as opposed to a
+            # process that started and later died, handled below) used to
+            # leave this capability wedged forever with no retry.
+            if self._started and self.running:
+                if not self._acquire():
                     with self.lock:
-                        self.state = "unavailable"
-                    time.sleep(min(30.0, 2.0 ** min(fails, 5)))
-                if self.running:
-                    self._acquire()
-                continue
-            new = "nosignal" if (age is not None
-                                 and age > self.NOSIGNAL_AFTER_S) else "capturing"
-            if new != state:
+                        self.fast_failures = min(self.fast_failures + 1, 5)
+                        fails = self.fast_failures
+                    self._publish("camera.acquire_retry_failed",
+                                 error=self.last_error, fast_failures=fails)
+                    self._pause(min(30.0, 2.0 ** fails))
+            return
+        if proc is not None and proc.poll() is not None:
+            lifetime = time.time() - self.spawn_t
+            with self.lock:
+                self.fast_failures = (self.fast_failures + 1
+                                      if lifetime < 5.0 else 0)
+                fails = self.fast_failures
+            self._publish("camera.wedged", rc=proc.returncode,
+                          lifetime_s=round(lifetime, 2),
+                          fast_failures=fails)
+            self._release()
+            if fails:
                 with self.lock:
-                    self.state = new
-                self._publish("camera.%s" % new)
+                    self.state = "unavailable"
+                self._pause(min(30.0, 2.0 ** min(fails, 5)))
+            if self.running:
+                self._acquire()
+            return
+        new = "nosignal" if (age is not None
+                             and age > self.NOSIGNAL_AFTER_S) else "capturing"
+        if new != state:
+            with self.lock:
+                self.state = new
+            self._publish("camera.%s" % new)
+        if quiet_s > patience:
+            with self.lock:
+                self.quiet_restarts = min(self.quiet_restarts + 1, 10)
+                self.last_error = "no picture for %d s, restarted" % quiet_s
+                why = self.last_error
+            self._publish("camera.quiet_restart", quiet_s=round(quiet_s, 1),
+                          in_a_row=self.quiet_restarts)
+            self._release()
+            if self.running and self._acquire():
+                self.last_error = why       # _acquire clears it
+
+    def _pause(self, seconds):
+        """Wait before another try, but not past the moment the camera is
+        plugged back in."""
+        end = time.time() + seconds
+        absent = not os.path.exists(self.DEVICE)
+        while self.running and time.time() < end:
+            time.sleep(0.5)
+            if absent and os.path.exists(self.DEVICE):
+                return
 
     def _state(self):
         with self.lock:
@@ -7314,6 +7372,7 @@ class CameraCapability(Capability):
             return {"state": self.state, "owned": self.owned,
                     "frames": self.frames_total, "spawns": self.spawns,
                     "fast_failures": self.fast_failures,
+                    "quiet_restarts": self.quiet_restarts,
                     "last_error": self.last_error,
                     "controls": dict(self.CONTROLS or {}),
                     "controls_error": self.controls_error,

@@ -965,13 +965,25 @@
     box-shadow:0 12px 30px rgba(0,0,0,.36); overflow:hidden;
   }
   #camoverlay[hidden] { display:none; }
-  /* Until the first picture arrives this box was plain grey, which reads as
-     a dead camera (2026-12-21, a phone whose link was still coming up). */
-  #camwait { position:absolute; left:50%; top:50%;
-    transform:translate(-50%,-50%); padding:3px 9px; border-radius:6px;
-    background:#1b1b1b; color:#fff; font-size:13px; pointer-events:none; }
-  #camwait:not([hidden]) ~ #camimg { visibility:hidden; }  /* its broken-image icon */
-  #camwait[hidden] { display:none; }
+  /* This box is never blank and never just black: it says what is wrong
+     (owner, 2026-12-21, looking at a working camera filming a black monitor
+     in a dark room). #camage is the age of the picture under it. Both sit in
+     a sticky point at the box's own corner, so that they stay put when the
+     swapped, zoomed picture scrolls. It has no size, because there it is a
+     flex item beside the picture; drawCamNotes sets --cam-w and --cam-h. */
+  #camnotes { position:sticky; left:0; top:0; width:0; height:0;
+    flex:none; z-index:1; pointer-events:none; }
+  #camwait, #camage { position:absolute; border-radius:6px;
+    background:#1b1b1b; color:#fff; }
+  #camwait { left:calc(var(--cam-w, 200px) / 2); top:calc(var(--cam-h, 150px) / 2);
+    transform:translate(-50%,-50%); padding:3px 9px; font-size:13px;
+    width:max-content; max-width:calc(var(--cam-w, 200px) * .92); text-align:center; }
+  #camage { left:calc(var(--cam-w, 200px) - 4px); top:4px;
+    transform:translateX(-100%); white-space:nowrap; padding:1px 6px; font-size:11px;
+    font-variant-numeric:tabular-nums; }
+  #camage.old { background:#7a4a00; }
+  #camoverlay.nopic #camimg { visibility:hidden; }  /* its broken-image icon */
+  #camwait[hidden], #camage[hidden] { display:none; }
   /* #camoverlay #camimg, not #camimg alone: "#stage img" above (ID + type,
      specificity 1-0-1) outranks a bare "#camimg" (1-0-0) regardless of
      source order, and was forcing this to the primary picture's fixed
@@ -2750,7 +2762,7 @@
       </div>
     </div>
     <!-- A second, physical camera pointed at the actual hardware, not its
-         captured signal -- off by default, toggled from Settings. -->
+         captured signal. Toggled from Settings. -->
     <div id="camoverlay" hidden>
       <!-- draggable="false" -- an <img> is natively draggable by default, and
            that hijacks the gesture out from under dragCorner()'s own pointer
@@ -2761,7 +2773,8 @@
            reads as "I can't drag the thumbnail" even though the code is
            running. Confirmed live against the deployed page: setting this to
            false is what let a full drag gesture reach dragCorner() at all. -->
-      <span id="camwait" hidden>connecting…</span>
+      <div id="camnotes"><span id="camwait" role="status" hidden></span><span
+        id="camage" title="Age of this picture" hidden></span></div>
       <img id="camimg" src="" alt="camera view of the hardware" draggable="false">
     </div>
     <!-- A SIBLING, NOT A CHILD OF #camoverlay. Swap trades which of
@@ -4479,7 +4492,7 @@ function suspendStreams() {
   // Detach before clearing, or the cleared stream's error handler restarts it.
   img.onerror = null;
   img.src = '';
-  $('camimg').src = '';
+  stopCamera();
 }
 addEventListener('pageshow', e => { if (e.persisted) resumeAll(); });
 addEventListener('online', resumeAll);
@@ -7257,13 +7270,15 @@ $('msdbtn').onclick = () => openPop('msd');
 // none (vcctrl.yaml's own comment on why "explicit" matters here).
 // The camera's default-on (see showCamera) must not leave an empty corner
 // box on a rig with no camera: with no choice stored, a camera the daemon
-// reports as not configured turns the view off. A stored choice stands.
+// reports as not configured turns the view off, and on again once it reports
+// one (another profile, a changed config). A stored choice stands.
 function showCameraAvailable(caps) {
   const c = (caps || {}).camera;
-  if (!c || c.configured !== false || !showCamera) return;
-  if (localStorage.getItem('vcctrl.camera') !== null) return;
-  showCamera = false;
-  $('opt-camera').checked = false;
+  if (!c || localStorage.getItem('vcctrl.camera') !== null) return;
+  const want = c.configured !== false;
+  if (want === showCamera) return;
+  showCamera = want;
+  $('opt-camera').checked = want;
   applyCameraVisibility();
 }
 
@@ -10546,15 +10561,13 @@ $('opt-worklabel').onchange = () => {
 
 // OFF BY DEFAULT: a rig with no second camera configured (backend: none,
 // the tracked template's own default) shouldn't grow a corner box that does
-// nothing the day this ships. Clearing #camimg's src -- not just hiding the
-// element -- is what actually closes the /cam.mjpg connection when this is
-// off; an <img> with a hidden ancestor but a live src keeps the stream open.
+// nothing the day this ships.
 // (`showCamera` itself is declared up by zoomMode, not here -- see that
 // declaration's comment for why.)
 let camChosen = false, camAuto = false;    // see autoCamMain
 function applyCameraVisibility() {
   $('camoverlay').hidden = $('camswap').hidden = !showCamera || reviewing;
-  $('camimg').src = showCamera ? apiPath('/cam.mjpg?fps=8') : '';
+  if (showCamera) restartCamera(); else stopCamera();
   // Same reason enterReview() clears it: turning the camera off must not
   // leave #scroll shrunk into the corner with nothing filling the big area.
   if (!showCamera) { document.body.classList.remove('cam-swapped'); camAuto = false; }
@@ -10565,40 +10578,145 @@ function applyCameraVisibility() {
   // should be. applyZoom's own camera branch is what clears it.
   applyZoom();
 }
-applyCameraVisibility();
-// SAME FAILURE AS THE PRIMARY FEED, same fix: see restart()'s own comment --
-// "iOS suspends a backgrounded tab: sockets close, the multipart stream
-// dies, and neither comes back on its own." /cam.mjpg is exactly that kind
-// of stream and had none of restart()'s recovery, so it stayed dead (a
-// broken-image icon) until a full page reload. Hooked into the SAME
-// visibilitychange/pageshow/online listeners restart() already uses, rather
-// than adding a second set -- one trigger point for "the tab is back,
-// resume everything that streams". Cache-busted for the same reason other
-// no-store fetches in this file are: a reassigned img.src that exactly
-// matches the last (now-dead) one is not guaranteed to open a fresh
-// connection rather than replay the failure.
-let camOpenedAt = Date.now(), camPatience = 10000;
-function restartCamera() {
-  if (!showCamera) return;
-  camOpenedAt = Date.now();
-  $('camimg').src = '';
-  $('camimg').src = apiPath('/cam.mjpg?fps=8&_=' + Date.now());
+// ONE PICTURE AT A TIME, NOT A STREAM. Until 2026-12-21 this was an <img> on
+// /cam.mjpg, and a multipart <img> cannot say that it stopped: a dead link or
+// a stuck camera left the last picture up looking live. Now each picture is
+// asked for, and the reply carries its age and the camera's state (see
+// _cam_jpg in vcweb.py). It uses nothing else on this page or in the daemon:
+// not the capture, not /state.json, not the input lock. A failed request is
+// simply followed by the next one, so there is no stream to notice as dead.
+const CAM_GAP_MS = 125, CAM_PATIENCE_MS = 20000;   // 8 a second at most
+const camId = Math.random().toString(36).slice(2, 10);
+let camRun = 0;            // the running loop's number; a change ends it
+let camAbort = null;       // its request in flight
+let camSeq = '';           // the picture on show
+let camTakenAt = 0;        // when it was taken, on this browser's clock
+let camAsked = 0;          // when this loop last had an answer, or began
+let camSays = {};          // the camera's own state, from the last answer
+let camDark = false;       // the picture itself is black
+let camUrl = '';
+const camNap = ms => new Promise(r => setTimeout(r, ms));
+
+function stopCamera() {
+  camRun++;
+  if (camAbort) camAbort.abort();
+  camAbort = null;
 }
-// NO PICTURE YET is said in the box, and a stream that never delivers one is
-// opened again. Judged on naturalWidth, which is 0 until a first frame has
-// decoded: 'load' fires per frame in one browser and once in another. The
-// patience doubles, so a slow link that needs 15 s for its first frame is not
-// cut off at 10 s for ever.
-setInterval(() => {
-  const el = $('camimg');
-  const waiting = showCamera && !el.naturalWidth;
-  $('camwait').hidden = !waiting;
-  if (!waiting) { camPatience = 10000; return; }
-  if (document.visibilityState !== 'visible') { camOpenedAt = Date.now(); return; }
-  if (Date.now() - camOpenedAt < camPatience) return;
-  camPatience = Math.min(camPatience * 2, 60000);
-  restartCamera();
-}, 1000);
+
+function restartCamera() {
+  stopCamera();
+  if (!showCamera) return;
+  camAsked = Date.now();
+  camLoop(camRun);
+  drawCamNotes();
+}
+
+async function camLoop(run) {
+  while (run === camRun) {
+    const began = Date.now();
+    let ok = false;
+    try { ok = await camOnce(run); } catch (e) { /* said by drawCamNotes */ }
+    if (run !== camRun) return;
+    await camNap(ok ? Math.max(0, CAM_GAP_MS - (Date.now() - began)) : 1000);
+  }
+}
+
+async function camOnce(run) {
+  const ab = camAbort = new AbortController();
+  const timer = setTimeout(() => ab.abort(), CAM_PATIENCE_MS);
+  try {
+    const r = await fetch(apiPath('/cam.jpg?seq=' + camSeq + '&v=' + camId),
+                          {cache: 'no-store', signal: ab.signal});
+    const h = r.headers;
+    if (!h.get('X-Camera-State')) return false;   // a proxy or old daemon
+    const body = r.status === 200 ? await r.blob() : null;
+    if (run !== camRun) return false;
+    camAsked = Date.now();
+    camSays = {state: h.get('X-Camera-State'),
+               present: h.get('X-Camera-Present') !== '0'};
+    const age = parseFloat(h.get('X-Frame-Age'));
+    if (r.status === 204) { camTakenAt = Date.now() - age * 1000; return true; }
+    if (!body) return false;
+    if (!await showCamPicture(body)) return false;
+    camSeq = h.get('X-Frame-Seq');
+    camTakenAt = Date.now() - age * 1000;
+    return true;
+  } finally { clearTimeout(timer); }
+}
+
+// The old picture stays up until the new one has decoded, so nothing blinks,
+// and a damaged one is never shown.
+async function showCamPicture(blob) {
+  const el = $('camimg'), url = URL.createObjectURL(blob);
+  const next = new Image();
+  const ok = await new Promise(r => {
+    next.onload = () => r(true); next.onerror = () => r(false); next.src = url;
+  });
+  if (!ok) { URL.revokeObjectURL(url); return false; }
+  const resized = el.naturalWidth !== next.naturalWidth
+               || el.naturalHeight !== next.naturalHeight;
+  judgeCamDark(next);
+  el.src = url;
+  if (camUrl) URL.revokeObjectURL(camUrl);
+  camUrl = url;
+  if (resized) setTimeout(() => applyZoom(true), 50);
+  return true;
+}
+
+// A BLACK MONITOR IN A DARK ROOM is a black picture from a working camera,
+// and reads as a dead one. Measured on the Gateway's monitor, 2026-12-21, on
+// a picture scaled to 64x36: at most 8 of 255 with a black screen, at least
+// 37 with a few lines of DOS text. Looked at once a second.
+const CAM_DARK_MAX = 14;
+let camDarkAt = 0;
+function judgeCamDark(im) {
+  if (Date.now() - camDarkAt < 1000) return;
+  camDarkAt = Date.now();
+  try {
+    const c = document.createElement('canvas');
+    c.width = 64; c.height = 36;
+    const g = c.getContext('2d', {willReadFrequently: true});
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(im, 0, 0, 64, 36);
+    const d = g.getImageData(0, 0, 64, 36).data;
+    let top = 0;
+    for (let i = 0; i < d.length; i += 4)
+      top = Math.max(top, .3 * d[i] + .59 * d[i + 1] + .11 * d[i + 2]);
+    camDark = top <= CAM_DARK_MAX;
+  } catch (e) { camDark = false; }
+}
+
+// What the box says. `age` is of the picture on show, null when there is none.
+function camMessage(now, age) {
+  const silent = now - camAsked;
+  if (silent > (age === null ? 10000 : 4000)) return 'No connection to ' + location.hostname.split('.')[0];
+  if (age !== null && age < 4000)
+    return !camDark ? ''
+         : 'The monitor is dark' + (powerNow.on === false ? ', the plug is off' : '');
+  if (camSays.present === false) return 'The camera is not plugged in';
+  if (camSays.state === 'unavailable') return 'The camera does not start, trying again';
+  if (camSays.state === 'nosignal') return 'The camera stopped, restarting it';
+  return 'Connecting…';
+}
+
+function drawCamNotes() {
+  if (!showCamera) return;
+  const now = Date.now(), have = camSeq !== '';
+  const age = have ? Math.max(0, now - camTakenAt) : null;
+  const say = camMessage(now, age);
+  $('camwait').textContent = say;
+  $('camwait').hidden = !say;
+  $('camage').hidden = !have;
+  $('camage').textContent = !have ? '' : age < 2000 ? 'live'
+                          : fmtAge(age / 1000) + ' old';
+  $('camage').classList.toggle('old', have && age >= 2000);
+  const box = $('camoverlay');
+  box.classList.toggle('nopic', !have);
+  box.style.setProperty('--cam-w', box.clientWidth + 'px');
+  box.style.setProperty('--cam-h', box.clientHeight + 'px');
+}
+setInterval(drawCamNotes, 500);
+applyCameraVisibility();
 
 // THE CAMERA IS THE MAIN PICTURE WHILE THERE IS NO CAPTURE DEVICE. With the
 // stick absent the big view can only say it is waiting, and the camera is the
@@ -10607,8 +10725,9 @@ setInterval(() => {
 // Whoever presses the swap button has chosen, and is left alone after that.
 function autoCamMain(j) {
   const v = j.video || {}, c = j.camera || {};
+  // Once up it stays up: its own message says when the camera has a problem.
   const want = showCamera && !reviewing && v.device_present === false
-    && c.state === 'capturing';
+    && (camAuto || c.state === 'capturing');
   if (camChosen || want === camAuto) return;
   camAuto = want;
   if (document.body.classList.contains('cam-swapped') === want) return;
