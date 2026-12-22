@@ -54,6 +54,22 @@ it ignored the replay and log tag. VCT2 used `DK18P.EXE`. It costs about 45 s pe
 variable, plus about 90 s of calibration. `vcctrl-sweep` and
 `vcctrl-collect` have no camera witness.
 
+## Running a batch of several programs
+
+`vcctrl-cell ... --batch SECS` (MCP: `batch_s`). Without it a cell allows 400 s
+after its mid-cell picture, taps Num Lock while it waits, and takes an answer
+from DOS as the end. DOS also answers between two programs, so a batch would be
+called done after the first, and the next commands typed into the second.
+
+With `--batch` nothing is typed from launch until the batch's last line,
+`C:\DRIVERS\CELLDONE.COM` (`dos/celldone.asm`, on the card since 2026-12-21),
+switches Num Lock on. A timeout or a restart is reported as such, and nothing
+is typed then either. Allow for the real machine being slower than DOSBox-X.
+
+Checked on the Gateway 2026-12-21 (VCT3): two short DK18P runs in one batch,
+seen as done after 52 s, and the second run's log attested. A longer batch has
+not been run this way yet.
+
 ## Seen once: a power-on that did not start
 
 2026-12-21 13:23 PST, about 13 minutes after a power-off: the Gateway drew

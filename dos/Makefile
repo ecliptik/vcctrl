@@ -34,7 +34,7 @@ ASMFLAGS := -f bin
 OUTDIR   := build
 PAYLOAD  := ../../g2k/DRIVERS
 
-all: $(OUTDIR)/RDYPULSE.COM $(OUTDIR)/KEYWIT.COM $(OUTDIR)/RTCLOG.COM
+all: $(OUTDIR)/RDYPULSE.COM $(OUTDIR)/KEYWIT.COM $(OUTDIR)/RTCLOG.COM $(OUTDIR)/CELLDONE.COM
 
 $(OUTDIR):
 	mkdir -p $(OUTDIR)
@@ -44,6 +44,10 @@ $(OUTDIR)/RDYPULSE.COM: rdypulse.asm | $(OUTDIR)
 	@echo "built $@ ($$(stat -c%s $@) bytes)"
 
 $(OUTDIR)/KEYWIT.COM: keywit.asm | $(OUTDIR)
+	$(ASM) $(ASMFLAGS) -o $@ $<
+	@echo "built $@ ($$(stat -c%s $@) bytes)"
+
+$(OUTDIR)/CELLDONE.COM: celldone.asm | $(OUTDIR)
 	$(ASM) $(ASMFLAGS) -o $@ $<
 	@echo "built $@ ($$(stat -c%s $@) bytes)"
 
@@ -57,7 +61,7 @@ $(OUTDIR)/RTCLOG.COM: rtclog.asm | $(OUTDIR)
 # somewhere nobody looks.
 install: all
 	@test -d $(PAYLOAD) || { echo "no $(PAYLOAD) -- not the card-image host"; exit 1; }
-	cp $(OUTDIR)/RDYPULSE.COM $(OUTDIR)/KEYWIT.COM $(PAYLOAD)/
+	cp $(OUTDIR)/RDYPULSE.COM $(OUTDIR)/KEYWIT.COM $(OUTDIR)/CELLDONE.COM $(PAYLOAD)/
 	cp $(OUTDIR)/RTCLOG.COM $(PAYLOAD)/../
 	@echo "installed into $(PAYLOAD)"
 

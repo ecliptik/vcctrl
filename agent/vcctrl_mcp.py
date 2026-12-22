@@ -1857,6 +1857,7 @@ if ROLE == "control":
                         shot_at: "int | None" = None,
                         hw: "str | None" = None,
                         witness: "str | None" = None,
+                        batch_s: "int | None" = None,
                         confirm: "str | None" = None) -> dict:
         """Run ONE doskutsu cell by hand -- the diagnostic single-cell shape,
         not a sweep. Launched detached; poll with vcctrl_job_status(job_id).
@@ -1870,7 +1871,10 @@ if ROLE == "control":
         PHYSICALLY FITTED right now, if different from the standing
         configuration. witness: "camera" reads the screen through the room
         camera when there is no VGA capture; omitted, a cell with no capture
-        refuses. The run's output and .HW record name the witness.
+        refuses. The run's output and .HW record name the witness. batch_s:
+        the program is a batch of several runs, for up to this many seconds;
+        nothing is typed until its last line, C:\\DRIVERS\\CELLDONE.COM,
+        lights Num Lock.
 
         Types at the target and typically power-cycles it, so this requires
         confirm="run"."""
@@ -1895,6 +1899,8 @@ if ROLE == "control":
             argv += ["--hw", hw]
         if witness is not None:
             argv += ["--witness", witness]
+        if batch_s is not None:
+            argv += ["--batch", str(batch_s)]
         # vcctrl-cell takes the input lock ITSELF, under its own identity
         # (vcctrl-cell-<tag>), not this process's OWNER -- if this session's
         # own gated calls (e.g. a prior vcctrl_preflight) are still holding

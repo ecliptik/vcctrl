@@ -33,6 +33,7 @@ Usage:
   vcctrl-cell <TAG> --card mach64|virge|cirrus [--set VAR=VAL]...
                     [--forbid VAR]... [--ticks N] [--cfg NAME]
                     [--shot-at S] [--hw LIST] [--witness vga|camera]
+                    [--batch SECS]
 
   --witness camera
             read the screen through the ROOM CAMERA, for when there is no VGA
@@ -42,6 +43,16 @@ Usage:
             both answers are proven on known cases before any is believed.
             About 45 s per variable. The record says witness=room-camera, and
             the mid-cell picture is a photograph, not a capture.
+
+  --batch SECS
+            the program is a batch file that runs SEVERAL programs, for up to
+            SECS seconds. A plain cell taps Num Lock while it waits, and takes
+            an answer from DOS as "finished": between two programs DOS answers,
+            so a batch would be called done after the first one. With --batch
+            nothing is typed from launch to end. The batch must end with
+            C:\\DRIVERS\\CELLDONE.COM, which switches Num Lock on, and this
+            waits for that light. On a timeout, or if the machine restarted,
+            it says so and types nothing.
 
   --expect-log STR
             a string the ENGINE must have written to its own log for this
@@ -119,7 +130,8 @@ sys.path.insert(0, BIN)
 sys.path.insert(0, HERE)
 from vcctrl_common import (  # noqa: E402
     vc, at_prompt, wait_for_prompt, set_lock_owner, get_lock_owner,
-    wait_video_locked, load_profile, target_env_name, default_incoming,
+    wait_video_locked, stable_led, vc_json, load_profile, target_env_name,
+    default_incoming,
     read_screen, grab_camera, read_camera_screen)
 
 _l = SourceFileLoader("sw", os.path.join(HERE, "vcctrl-sweep"))
@@ -153,6 +165,68 @@ def release():
         os.unlink(LOCK)
     except OSError:
         pass
+
+
+def led_seq():
+    """(newest change number, changes), or (None, None): could not look."""
+    try:
+        ch = vc_json("led-changes", "200").get("changes")
+        return (max([c["seq"] for c in ch] or [0]), ch)
+    except Exception:
+        return (None, None)
+
+
+def batch_arm():
+    """Switch Num Lock off, so CELLDONE.COM switching it on is a change.
+    Returns the newest light-change number, or None when it cannot be armed.
+
+    Always presses at least once. After a boot the lights can read Caps + Scroll
+    while Num Lock is really on (see dos/celldone.asm); a real key press makes
+    the BIOS send the true state."""
+    for _ in range(4):
+        vc("key", "numlock")
+        time.sleep(1.0)
+        v = stable_led("numlock")
+        if v is None:
+            return None
+        if not v:
+            return led_seq()[0]
+    return None
+
+
+def batch_wait(secs, armed, poll=3.0):
+    """Wait for CELLDONE's light. "done", "timeout", "restarted" or "unknown".
+
+    Only reads, and a read that fails is tried again: one lost connection must
+    not end a half-hour batch. A restart also switches Num Lock on, so the
+    light alone is not enough: a boot drops Scroll Lock first, and no program
+    here does. If the record of changes cannot be read back to the launch, the
+    answer is "unknown", never "done".
+    """
+    t0 = time.time()
+    while time.time() - t0 < secs:
+        try:
+            st = vc_json("leds").get("leds", {})
+        except Exception:
+            st = {}
+        if st.get("available") and st.get("numlock"):
+            break
+        time.sleep(poll)
+    else:
+        return "timeout"
+    for _ in range(5):
+        top, ch = led_seq()
+        if top is not None:
+            break
+        time.sleep(poll)
+    if top is None or top <= armed:
+        return "unknown"
+    new = [c for c in ch if c["seq"] > armed]
+    if len(new) != top - armed:
+        return "unknown"
+    if any(not (c.get("to") or {}).get("scrolllock", 1) for c in new):
+        return "restarted"
+    return "done"
 
 
 def cmd(line, timeout=60):
@@ -582,6 +656,8 @@ def main(argv):
     expect_log = []
     hw = STANDING_HW
     witness_by = "vga"
+    batch_s = None
+    hands_off = False
     i = 1
     while i < len(argv):
         if argv[i] == "--card":
@@ -600,6 +676,8 @@ def main(argv):
             cfg = argv[i + 1]; i += 2
         elif argv[i] == "--shot-at":
             shot_at = int(argv[i + 1]); i += 2
+        elif argv[i] == "--batch":
+            batch_s = argv[i + 1] if i + 1 < len(argv) else ""; i += 2
         elif argv[i] == "--witness":
             witness_by = argv[i + 1] if i + 1 < len(argv) else None; i += 2
         else:
@@ -609,6 +687,11 @@ def main(argv):
         print("REFUSED: --witness is vga or camera, not %r." % witness_by)
         return 2
     camera = witness_by == "camera"
+    if batch_s is not None:
+        if not batch_s.isdigit() or int(batch_s) < 1:
+            print("REFUSED: --batch takes a number of seconds, not %r." % batch_s)
+            return 2
+        batch_s = int(batch_s)
 
     def look(name):
         """(path, brightness) from whichever witness this cell runs on."""
@@ -1172,16 +1255,29 @@ def main(argv):
             print("REFUSED: this profile declares no target.exe -- nothing "
                   "to launch."); return 2
         print("-- launch --")
+        armed = batch_arm() if batch_s else None
+        if batch_s and armed is None:
+            print("REFUSED: could not switch Num Lock off, so the end of the")
+            print("  batch could not be seen. Nothing was launched.")
+            return 2
         t0 = time.time()
         vc("type", exe)
         vc("key", "enter")
-        time.sleep(12)
-        if at_prompt():
+        if batch_s:
+            # From here to the end of the batch NOTHING IS TYPED: a key would
+            # reach whatever is being measured.
+            hands_off = True
+            print("   batch launched; nothing is typed until its end light"
+                  " (up to %d s)" % batch_s)
+        else:
+            time.sleep(12)
+        if not batch_s and at_prompt():
             print("   *** CELL DID NOT START -- prompt 12s after launch ***")
             s2, _ = look("cell-%s-failed" % tag)
             print("   screen: %s" % s2)
             return 1
-        print("   confirmed running")
+        if not batch_s:
+            print("   confirmed running")
 
         time.sleep(max(0, shot_at - (time.time() - t0)))
         shot, mean = look("cell-%s" % tag)
@@ -1192,7 +1288,14 @@ def main(argv):
             print("   mid-cell capture: %s (brightness %s)"
                   % (shot, "%.1f" % mean if mean is not None else "NO LOCK"))
 
-        w = wait_for_prompt(400)
+        if batch_s:
+            how = batch_wait(batch_s, armed)
+            print("   batch: %s after %.0fs" % (how, time.time() - t0))
+            if how != "done":
+                print("   Nothing was typed at the machine. Look before you do.")
+                return 1
+            hands_off = False
+        w = wait_for_prompt(60 if batch_s else 400)
         if w is None:
             print("   NO PROMPT after %.0fs -- cell may be stuck." % (time.time() - t0))
             return 1
@@ -1285,9 +1388,10 @@ def main(argv):
         # on the failure paths -- a cell that died is exactly when someone needs
         # to see the screen.
         try:
-            vc("type", "C:\\VGACAP\\MODE12", check=False)
-            vc("key", "enter", check=False)
-            time.sleep(3)
+            if not hands_off:
+                vc("type", "C:\\VGACAP\\MODE12", check=False)
+                vc("key", "enter", check=False)
+                time.sleep(3)
         except Exception:
             pass
         drop_lock()

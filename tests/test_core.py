@@ -17818,6 +17818,79 @@ def test_screentext_reads_a_dos_screen_by_its_font():
           not r["ok"] and "numpy" in r["reason"], r["reason"])
 
 
+def test_cell_batch_waits_for_its_light_and_types_nothing():
+    """vcctrl-cell --batch (2026-12-21): a plain cell takes DOS answering
+    between two programs as the end. dosags' baseline is 18 programs."""
+    print("\ncell: --batch")
+    cell = _load("harness/vcctrl-cell", "cell_batch")
+    sent = []
+
+    def run(leds, changes, armed=10, secs=60):
+        """leds: one answer per read, the last repeats; None = a lost read."""
+        seq, clock = list(leds), [0.0]
+
+        def vj(*a):
+            if a[0] == "leds":
+                v = seq.pop(0) if len(seq) > 1 else seq[0]
+                if v is None:
+                    raise RuntimeError("ssh: connection lost")
+                return {"leds": {"available": True, "numlock": v}}
+            if changes is None:
+                raise RuntimeError("no answer")
+            return {"changes": changes}
+
+        class T(object):
+            time = staticmethod(lambda: clock[0])
+            sleep = staticmethod(lambda s: clock.__setitem__(0, clock[0] + s))
+        real = cell.time, cell.vc_json, cell.vc
+        cell.time, cell.vc_json = T, vj
+        cell.vc = lambda *a, **k: sent.append(a)
+        try:
+            return cell.batch_wait(secs, armed)
+        finally:
+            cell.time, cell.vc_json, cell.vc = real
+
+    def ch(seq, num, scroll=1):
+        return {"seq": seq, "to": {"numlock": num, "scrolllock": scroll}}
+
+    check("the light ends the batch",
+          run([0, 0, 1], [ch(11, 1), ch(10, 0)]) == "done")
+    check("a lost read is tried again",
+          run([0, None, None, 1], [ch(11, 1), ch(10, 0)]) == "done")
+    check("no light is a timeout", run([0], []) == "timeout")
+    check("a restart is not an end",
+          run([0, 1], [ch(12, 1), ch(11, 0, 0), ch(10, 0)]) == "restarted")
+    check("an older restart does not count",
+          run([0, 1], [ch(11, 1), ch(10, 0), ch(9, 0, 0)]) == "done")
+    check("a gap in the record is unknown, not done",
+          run([0, 1], [ch(14, 1), ch(10, 0)]) == "unknown")
+    check("a restarted daemon is unknown, not done",
+          run([0, 1], [ch(1, 1)]) == "unknown")
+    check("no record is unknown, not done", run([0, 1], None) == "unknown")
+    check("waiting sent nothing", sent == [], sent)
+
+    def arm(states):
+        """states: what Num Lock reads after each press."""
+        seq, real = list(states), (cell.vc, cell.stable_led, cell.led_seq,
+                                   cell.time.sleep)
+        del sent[:]
+        cell.vc = lambda *a, **k: sent.append(a)
+        cell.stable_led = lambda n: seq.pop(0)
+        cell.led_seq = lambda: (42, [])
+        cell.time.sleep = lambda s: None
+        try:
+            return cell.batch_arm()
+        finally:
+            cell.vc, cell.stable_led, cell.led_seq, cell.time.sleep = real
+
+    check("arming presses once even if the light already reads off",
+          arm([0]) == 42 and len(sent) == 1, sent)
+    check("arming presses again while it is on", arm([1, 0]) == 42
+          and len(sent) == 2, sent)
+    check("a light that never goes off refuses", arm([1, 1, 1, 1]) is None)
+    check("an unreadable light refuses", arm([None]) is None)
+
+
 def test_cell_camera_witness_asks_dos_and_never_trusts_a_digit():
     """--witness camera (lab, 2026-12-21): with no VGA capture a cell may run
     on the room camera, opt-in. Run against a small fake DOS with FIND's exit

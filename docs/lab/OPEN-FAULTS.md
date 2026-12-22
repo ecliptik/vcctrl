@@ -1339,6 +1339,16 @@ two reboots had happened in between, and POST clears it.
 already the convention in `vcctrl-cell`; it is written down here so the reason
 survives, because the failure it prevents produces a zero rather than an error.
 
+**After a boot the reading is often simply false (2026-12-21).** RDYPULSE.COM
+asks for Num + Scroll (3) and the lights often end at Caps + Scroll (5), the
+low bits of its own 0xED command byte. A copy of it with interrupts on was
+wrong in 5 of 9 runs; with interrupts off, 36 of 36 were right. So the BIOS
+most likely cuts in between its two bytes. That is where the "CAPS LOCK LED
+READ ON WHILE TYPING" warning after a restart comes from: Caps Lock is off,
+and the next real lock-key press corrects the light. RDYPULSE itself is left as
+it is, because Scroll Lock, the only light the boot check reads, is right in
+both. CELLDONE.COM does it with interrupts off.
+
 **And a Caps Lock reading is a reading of the harness, not of the target.**
 Comparing it between sessions says nothing unless both know which of the three
 writers ran last.
