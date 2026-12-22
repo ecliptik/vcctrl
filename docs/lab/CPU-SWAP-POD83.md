@@ -63,7 +63,8 @@ Power off at once, through the retroplug, and log it. Then:
 - **No POST** (draw stays low or flat, no BIOS screen): the chip isn't
   seated, or the OverDrive's fan/heatsink plug isn't on. Ask the owner to
   reseat it, check the pin-1 corner, and check that the board's jumpers are
-  back on the OverDrive's settings (5 V, the P24T's clock and multiplier).
+  back on the OverDrive's settings: J22 on 5-6, J19 on 1-2, 5 V on J23
+  (table and source in `CPU-SWAP-DX266.md`).
 - **POST but a hang before `C:\>`**: note the last line on the webcam. A
   hang at EMM386 or a driver, rather than the BIOS, points at the software
   side, not the seating. Don't power-cycle to retry more than once (the

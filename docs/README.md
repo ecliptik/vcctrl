@@ -146,6 +146,10 @@ whether the parts are kept.
 DOSKUTSU FR3: the power-on, boot, dinspect rescan and typing-pace checks,
 what each reading should say, and what to do if it fails to POST.
 
+**`CPU-SWAP-DX266.md`** — the 486DX2-66 for one evening and the OverDrive back:
+the board's CPU jumpers (from a published guide), what the owner and we each do,
+the checks with the reading to expect on each chip, and what changes for runs.
+
 **`ROUND-TELEMETRY.md`** — what a Gateway round can record while the VGA
 capture stick is dead: each source's rate and blind spots, and how to run a
 cell on the room camera (`--witness camera`).
