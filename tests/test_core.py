@@ -17470,6 +17470,9 @@ def test_camera_restarts_itself_and_every_picture_carries_its_age():
               and 0 <= float(h["X-Frame-Age"]) < 1.0
               and int(h["X-Frame-Seq"]) > 0
               and h["X-Camera-Present"] == "1", (code, dict(h)))
+        time.sleep(1.0)
+        check("state says how many good frames a second arrive",
+              cam._state()["fps"] > 0.5, cam._state())
         check("the page counts as one viewer, however often it asks",
               get("?v=a")[0] == 200 and web.cam_seen(None) == 1)
         say("quiet")

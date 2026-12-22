@@ -7131,6 +7131,7 @@ class CameraCapability(Capability):
         self.spawn_t = 0.0
         self.fast_failures = 0
         self.quiet_restarts = 0         # in a row, cleared by a frame
+        self.frame_times = collections.deque(maxlen=600)
         self.seq = 0
 
     # -- device lifecycle -----------------------------------------------
@@ -7250,6 +7251,7 @@ class CameraCapability(Capability):
             self.seq += 1
             self.last_frame = frame
             self.last_frame_t = now
+            self.frame_times.append(now)
             self.quiet_restarts = 0
 
     def _latest(self):
@@ -7373,6 +7375,11 @@ class CameraCapability(Capability):
                     "frames": self.frames_total, "spawns": self.spawns,
                     "fast_failures": self.fast_failures,
                     "quiet_restarts": self.quiet_restarts,
+                    # Good frames a second over the last 10 s. The camera
+                    # sends 30; ffmpeg silently drops every frame USB
+                    # damaged, so a low number is a bad link (sec. 31).
+                    "fps": round(sum(1 for t in self.frame_times
+                                     if time.time() - t < 10.0) / 10.0, 1),
                     "last_error": self.last_error,
                     "controls": dict(self.CONTROLS or {}),
                     "controls_error": self.controls_error,

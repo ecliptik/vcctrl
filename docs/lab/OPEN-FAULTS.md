@@ -2639,3 +2639,37 @@ ever un-sticks a lock left by a dead client except the lightweight
 see sec. 18 for why). This report is corroboration that the gap sec. 18
 already flags is a real cost to more than one caller, not a new finding on
 its own; no code change made here.
+
+## 31. The room camera loses most of its frames to USB errors while the Gateway is on — OPEN, seen 2026-12-21
+
+The camera sends 30 frames a second. At 21:03 PT, with the Gateway on, one or
+two arrived. It is not the software: a new camera process and a reset of the
+USB device changed nothing. The kernel names it: `USB isochronous frame lost
+(-71)`, about three lost packets per frame, and each one marks its whole frame
+as damaged (`V4L2_BUF_FLAG_ERROR`). ffmpeg drops those without a word at
+`-loglevel error`.
+
+| When | Gateway | Good frames a second |
+|---|---|---|
+| 15:03 to 18:42, average | on, one 32 s break | 25.7 |
+| 21:03 to 21:05, seven readings | on | 0.9 to 2.1 |
+| 21:06, 20 s after the plug went off | off | 29.5, twice |
+
+Going off cured it at once, so the noise comes with the Gateway or its monitor.
+What is not known: which of the two, by what path (the PS/2 lead, a shared
+ground, the mains), and why it was mild all afternoon. The black picture is
+also smaller (42 KB against 155 KB), which could explain a part of the
+difference but not all of it: larger pictures of a lit screen came through fine
+in the afternoon.
+
+The capture stick failed with the same -71 before it died (CAPTURE-SWAP.md).
+One cause for both is possible and not shown. **Read the camera's `fps` before
+and after plugging in the new capture device.**
+
+To check: `vcctrl camera state` has `fps`, good frames a second over 10 s. For
+the kernel's reason, write 0x80 to `/sys/module/uvcvideo/parameters/trace` for a
+second or two and read `dmesg`, then put 0 back.
+
+To try, in this order, with `fps` read after each: seat the camera's USB plug
+again; another cable, or a ferrite on it; the Pi and the Gateway on the same
+power strip.
