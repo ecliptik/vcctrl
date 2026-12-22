@@ -1189,8 +1189,24 @@ chip had kept it: reading it had failed. INFERRED, not caught in the act:
 the three later starts that were checked, one of them cold after 60 s off,
 read correctly, two of them through 32,768 E801 and CMOS reads each. Why the chip goes quiet (its
 battery, a contact, the bus) is not known. dinspect 8644a47 no longer reports a
-size while the chip is silent. This explains a date of 1980; it does not by
-itself explain the December dates above.
+size while the chip is silent. This explains a date of 1980.
+
+**The other wrong dates above are not the chip.** The same kind of date
+(2027-03, 2069) is in logs from DOSBox-X rehearsals on the VM, where there is
+no such chip, with the time stamps in the same log right. On the Gateway,
+2035 and 2078 sit beside files DOS dated correctly that day. So they come from
+the game's own `started_rtc_local`, and the rule above stands.
+
+**Starts with a 1980 date on record: two.** 2026-12-21, a start
+the owner made by hand between 13:34 and 14:26 PT while checking the hardware,
+and one before 2026-11-12, when `C:\UV.TXT` was written, dated 01-01-80 5:26p. A long time
+off is not enough to cause it: after 6 hours off on 2026-12-16 the date was
+right. The chip is an nwX287 replacement about a year old (owner, 2026-12-21).
+
+**Every start is now logged** (2026-12-21): `C:\RTCLOG.COM` (`dos/rtclog.asm`),
+first line of `AUTOEXEC.BAT`, adds a line to `C:\XFER\OUT\RTC.LOG`. `D=80`
+is a good battery and `D=00` a bad one; `D=FF` or a non-zero `ff=` is a chip
+not answering. It only reads the chip.
 
 **Check for a round:** a boot dated 01-01-80, or XMS free other than 43556 KB
 under PGSB, means the chip misread during that boot. Restart before measuring.

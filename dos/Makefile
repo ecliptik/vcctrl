@@ -34,7 +34,7 @@ ASMFLAGS := -f bin
 OUTDIR   := build
 PAYLOAD  := ../../g2k/DRIVERS
 
-all: $(OUTDIR)/RDYPULSE.COM $(OUTDIR)/KEYWIT.COM
+all: $(OUTDIR)/RDYPULSE.COM $(OUTDIR)/KEYWIT.COM $(OUTDIR)/RTCLOG.COM
 
 $(OUTDIR):
 	mkdir -p $(OUTDIR)
@@ -47,6 +47,10 @@ $(OUTDIR)/KEYWIT.COM: keywit.asm | $(OUTDIR)
 	$(ASM) $(ASMFLAGS) -o $@ $<
 	@echo "built $@ ($$(stat -c%s $@) bytes)"
 
+$(OUTDIR)/RTCLOG.COM: rtclog.asm | $(OUTDIR)
+	$(ASM) $(ASMFLAGS) -o $@ $<
+	@echo "built $@ ($$(stat -c%s $@) bytes)"
+
 # The only thing that writes outside this repository. Refuses rather than
 # creating the directory: if PAYLOAD is not there, this is not the machine
 # that holds the card image, and silently making one would put the COMs
@@ -54,6 +58,7 @@ $(OUTDIR)/KEYWIT.COM: keywit.asm | $(OUTDIR)
 install: all
 	@test -d $(PAYLOAD) || { echo "no $(PAYLOAD) -- not the card-image host"; exit 1; }
 	cp $(OUTDIR)/RDYPULSE.COM $(OUTDIR)/KEYWIT.COM $(PAYLOAD)/
+	cp $(OUTDIR)/RTCLOG.COM $(PAYLOAD)/../
 	@echo "installed into $(PAYLOAD)"
 
 clean:
