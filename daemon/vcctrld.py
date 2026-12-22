@@ -9355,6 +9355,38 @@ class RegistryDriver(object):
         r = self._do("shot")
         return r if isinstance(r, dict) else None
 
+    WITNESS_DIR = os.path.join(STATE_DIR, "failshots")
+    WITNESS_KEEP = 20
+
+    def witness(self, name):
+        """Keep the room camera's picture of a file that never came. Its path,
+        or None.
+
+        Four transfers broke off on 2026-12-22, and three left nothing to go
+        on: the command was typed whole and the target never logged in. The
+        monitor said why, and the next keystroke or reboot wiped it. So this
+        runs BEFORE either. The camera, not the capture stick: it shares
+        nothing with the path that failed. Never raises: it is a diagnosis.
+        """
+        try:
+            cam = self.reg.caps.get("camera")
+            t, jpeg = cam._latest() if cam is not None else (None, None)
+            if not jpeg or time.time() - t > 15.0:
+                return None
+            os.makedirs(self.WITNESS_DIR, exist_ok=True)
+            path = os.path.join(self.WITNESS_DIR, "%s-%s.jpg" % (
+                time.strftime("%Y%m%d-%H%M%S"),
+                re.sub(r"[^A-Za-z0-9._-]", "_", name)))
+            with open(path, "wb") as f:
+                f.write(jpeg)
+            for old in sorted(os.listdir(self.WITNESS_DIR)
+                              )[:-self.WITNESS_KEEP]:
+                os.unlink(os.path.join(self.WITNESS_DIR, old))
+            return path
+        except Exception as exc:                # noqa: BLE001
+            sys.stderr.write("no picture of the failed transfer: %s\n" % exc)
+            return None
+
     def type_line(self, text):
         """Type a line, and RECORD the Caps Lock reading without acting on it.
 
@@ -9767,6 +9799,10 @@ class NetJob(object):
         BATCH_TAIL_S for the evidence.
         """
         if not self.cap._await_incoming(name, since, timeout):
+            look = getattr(self.d, "witness", None)
+            path = look(name) if look is not None else None
+            self._say("witness", "%s never came; the monitor then: %s"
+                      % (name, path or "no fresh camera picture"), warn=True)
             return False
         waiter = getattr(self.cap, "_await_session_end", None)
         ended = (waiter(since, self.SESSION_END_WAIT_S)

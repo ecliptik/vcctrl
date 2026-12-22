@@ -99,6 +99,16 @@ def main(argv=None):
     digit = digit or MENU.get(name)
     if digit is None or not str(digit).isdigit():
         ap.error("unknown profile %s (known: %s)" % (name, ", ".join(MENU)))
+    # A transfer types too, and does not take the lock. Asked during one, this
+    # got its SET typed onto the end of a file name (2026-12-22).
+    try:
+        job = vc_json("file-status").get("job") or {}
+    except Exception as exc:                    # noqa: BLE001
+        print("REFUSED: could not ask about transfers (%s)" % exc)
+        return 2
+    if job.get("running"):
+        print("REFUSED: a transfer is running")
+        return 2
     try:
         vc("lock", "acquire", "--as", OWNER)
     except RuntimeError as exc:

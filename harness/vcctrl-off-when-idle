@@ -93,9 +93,9 @@ def look(now, state, hung_after_s):
     code, out = run(os.path.join(HERE, "vcctrl-boot"), "--check", "PGSB")
     if code in (0, 1):
         return "off", "DOS is at its prompt"
-    if "somebody else has the keyboard" in out:
+    if "REFUSED" in out:
         state.pop("silent", None)
-        return "wait", "somebody has the keyboard"
+        return "wait", out.splitlines()[-1]
     since = state.setdefault("silent", now)
     if now - since >= hung_after_s:
         return "off", "hung: still picture, no answer for %d min" % (

@@ -17585,7 +17585,9 @@ def test_vcctrl_boot_only_believes_dos_about_the_profile():
     slept = []
     b.time = type("T", (), {"sleep": staticmethod(slept.append),
                             "time": staticmethod(lambda: 1000.0)})
-    b.vc_json = lambda *a: {"events": st.get("log", [])}
+    b.vc_json = lambda *a: ({"job": {"running": st.get("job", False)}}
+                            if a[0] == "file-status"
+                            else {"events": st.get("log", [])})
     b.stable_led = lambda n: st["num"]
     b.wait_for_prompt = lambda t: 1.0
     b.select_boot_profile = boot
@@ -17596,6 +17598,11 @@ def test_vcctrl_boot_only_believes_dos_about_the_profile():
     check("a missed digit is not called success", b.main(["noemm"]) == 1)
     check("--check restarts nothing", b.main(["--check", "PGSB"]) == 0
           and len(st["booted"]) == 2)
+    st["job"], num = True, st["num"]
+    check("a running transfer: refused, nothing typed, nothing restarted",
+          b.main(["--check", "PGSB"]) == 2 and b.main(["NOEMM"]) == 2
+          and st["num"] == num and len(st["booted"]) == 2)
+    st["job"] = False
     for ev, want in (({"cmd": "power", "detail": "on", "t": 980.0}, 55.0),
                      ({"cmd": "combo", "detail": "ctrl alt delete",
                        "t": 990.0}, 65.0),
@@ -17609,6 +17616,46 @@ def test_vcctrl_boot_only_believes_dos_about_the_profile():
         st["lamp"] = lamp
         check("a light that is %s: could not tell" % lamp,
               b.main(["--check", "PGSB"]) == 2)
+
+
+def test_a_file_that_never_came_leaves_a_picture():
+    """The monitor says why a transfer broke off, and the next keystroke wipes
+    it: the picture is taken first, and never breaks the job itself."""
+    import tempfile
+    print("\nfiles: a file that never came leaves a picture of the monitor")
+    now, d = [time.time()], tempfile.mkdtemp()
+
+    class Cam(object):
+        def _latest(self):
+            return now[0], b"JPEG"
+    reg = type("R", (), {"caps": {"camera": Cam()}})()
+    drv = vcctrld.RegistryDriver(reg)
+    drv.WITNESS_DIR, drv.WITNESS_KEEP = os.path.join(d, "f"), 2
+    p = drv.witness("A/B C.TXT")
+    check("the picture is kept", p and open(p, "rb").read() == b"JPEG", p)
+    check("the name is safe", p and p.endswith("-A_B_C.TXT.jpg"), p)
+    for n in ("X", "Y"):
+        drv.witness(n)
+    check("only the newest are kept", len(os.listdir(drv.WITNESS_DIR)) == 2)
+    now[0] -= 60
+    check("an old picture is not passed off as the moment",
+          drv.witness("Z") is None)
+    reg.caps = {}
+    check("no camera: no picture, no crash", drv.witness("Z") is None)
+    drv.WITNESS_DIR = "/proc/nope"
+    reg.caps, now[0] = {"camera": Cam()}, time.time()
+    check("a full or read-only disk does not break the job",
+          drv.witness("Z") is None)
+
+    said, typed = [], []
+    job = object.__new__(vcctrld.NetJob)
+    job.d = type("D", (), {"witness": staticmethod(
+        lambda n: typed.append(n) or "/x.jpg")})()
+    job.cap = type("C", (), {"_await_incoming": staticmethod(
+        lambda *a: False)})()
+    job._say = lambda phase, text, **k: said.append((phase, text))
+    check("the job says where the picture is", job._arrived("N.LOG", 0, 1)
+          is False and typed == ["N.LOG"] and "/x.jpg" in said[0][1], said)
 
 
 def test_the_timed_switch_off_never_cuts_a_running_machine():

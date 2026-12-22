@@ -295,6 +295,13 @@ Whoever has the hold must let it end by then, or the switch-off waits for it.
 small file, so with no space left it ends as `no-net` (2026-12-22). The screen
 says "Insufficient disk space".
 
+**A transfer ends in `no-return`.** Try again; it usually works. The daemon keeps
+the camera's picture of the monitor from that moment in
+`/var/lib/vcctrl/failshots/` on the Pi (the newest 20), and the job's log names
+the file. Three on 2026-12-22 are unexplained: the command was typed whole and
+the Gateway never logged in to the FTP server. A fourth was our own
+`vcctrl-boot --check`, typed into the running transfer; it now refuses then.
+
 ## Where the rest lives
 
 - Tool calls, locking and confirmation: `MCP-SERVER.md` and the
