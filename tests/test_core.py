@@ -8648,6 +8648,26 @@ def test_arm_leds_survives_a_settling_read():
     check("why=unsupported is False -- ADB has no channel, that is a fact",
           got is False, got)
 
+    # 6. AFTER A TRANSFER. The boot into NET leaves lights that are not the
+    #    BIOS's own (Caps shown on, really off) until a real key is pressed.
+    #    Measured 2026-12-22: the Scroll press corrected Caps after it had been
+    #    passed as armed, and the restart was refused.
+    class Phantom(Rig):
+        def __init__(self):
+            Rig.__init__(self)
+            self.state = {"capslock": True, "scrolllock": True}
+            self.bios = {"capslock": False, "scrolllock": True}
+
+        def key(self, *a):
+            self.keys.append(a[-1])
+            self.bios[a[-1]] = not self.bios[a[-1]]
+            self.state = dict(self.bios)
+    rig = Phantom()
+    got = run(rig, use_stable=True)
+    check("lights that correct themselves on the first key still arm",
+          got is True and rig.keys == ["scrolllock", "capslock"],
+          "got %r, keys=%r" % (got, rig.keys))
+
 
 def test_cfclean_never_deletes_what_it_cannot_prove():
     """The decision half of the CF cleanup, against REAL OCR from the rig.

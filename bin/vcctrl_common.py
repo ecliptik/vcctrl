@@ -612,22 +612,33 @@ def arm_leds():
         # every boot-profile selection on it.
         return None if why in ("unknown", "unpowered", "error",
                                "unproven") else False
-    for name, want in (("capslock", True), ("scrolllock", False)):
-        cur = stable_led(name)
-        if cur is None:
-            print("  could not read %s to decide -- not the same as wrong" % name)
+    # TWICE AT MOST. After a boot that ended in NET the lights read Caps on,
+    # Scroll on until a real key makes the BIOS send its own state. The Scroll
+    # press below is that key: it corrected Caps to off after Caps had already
+    # been passed as "on", so the confirmation failed and every restart
+    # straight after a file transfer was refused (measured 2026-12-22). The
+    # second pass sees true readings. A light that will not move still fails.
+    for _ in range(2):
+        for name, want in (("capslock", True), ("scrolllock", False)):
+            cur = stable_led(name)
+            if cur is None:
+                print("  could not read %s to decide -- not the same as wrong"
+                      % name)
+                return None
+            if cur is want:
+                continue
+            vc("key", name)
+            if wait_led(name, want, 15) is None:
+                print("  could not set %s to %s" % (name, want))
+                return False
+        caps, scroll = stable_led("capslock"), stable_led("scrolllock")
+        if caps is None or scroll is None:
+            print("  could not read the LEDs back to confirm arming")
             return None
-        if cur is want:
-            continue
-        vc("key", name)
-        if wait_led(name, want, 15) is None:
-            print("  could not set %s to %s" % (name, want))
-            return False
-    caps, scroll = stable_led("capslock"), stable_led("scrolllock")
-    if caps is None or scroll is None:
-        print("  could not read the LEDs back to confirm arming")
-        return None
-    return caps is True and scroll is False
+        if caps is True and scroll is False:
+            return True
+    print("  the LEDs did not stay armed: caps %s, scroll %s" % (caps, scroll))
+    return False
 
 
 def wait_cold_boot(timeout=240):

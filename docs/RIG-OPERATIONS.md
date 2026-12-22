@@ -256,7 +256,17 @@ BLASTER does not tell NOEMM from PGSB: they set the same one, so `vcctrl-cell`
 accepts either. Run `--check` before a cell that depends on it.
 
 NOEMM is PGSB without EMM386, for 32-bit games that need more than 32 MB. All
-transfers still go through NET, which keeps EMM386.
+transfers still go through NET, which keeps EMM386, and `--return` comes back
+to PGSB, not to the profile you were in: run `vcctrl-boot NOEMM` again after
+every transfer. A restart takes about 75 s. Measured 2026-12-22, free memory:
+
+| | Conventional | Upper | XMS |
+|---|---|---|---|
+| PGSB | 618K | 99K | 43,556K |
+| NOEMM | 533K | none | 43,968K |
+
+By hand: `SET | FIND "CONFIG="` names the profile, and `MEM` shows 0K upper
+memory in NOEMM.
 
 ## Where the rest lives
 
