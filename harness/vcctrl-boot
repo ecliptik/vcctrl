@@ -1,0 +1,114 @@
+#!/usr/bin/env python3
+"""Restart the Gateway into one boot profile, and prove it came up.
+
+    vcctrl-boot NOEMM        restart into menu item 7
+    vcctrl-boot PGSB         the menu's default
+    vcctrl-boot --check PGSB no restart: is this the profile running now?
+
+RESTARTS THE MACHINE: hold rig.gateway2000 and be at an idle DOS prompt.
+
+The boot menu cannot be seen while it is up, so the choice is typed blind and
+can miss, and a miss lands on the menu's default, which looks like success.
+So DOS is asked afterwards: SET | FIND "CONFIG=<name>", and CELLDONE.COM
+switches Num Lock on for a match. Two questions with known answers go first:
+one that cannot match must leave the light off, and one that always matches
+must light it. BLASTER cannot tell these apart: NOEMM and PGSB set
+the same one.
+
+Exit: 0 that profile is running, 1 another one is, 2 could not tell.
+"""
+
+import argparse
+import os
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, os.pardir, "bin"))
+from vcctrl_common import (  # noqa: E402
+    vc, stable_led, select_boot_profile, wait_for_prompt, set_lock_owner)
+
+# The order of the menu in the g2k repo's CONFIG.SYS. A machine of its own
+# menu can pass NAME=DIGIT.
+MENU = {"PGSB": 1, "PGADLIB": 2, "PGGUS": 3, "VIBRA": 4, "NET": 5,
+        "CLEAN": 6, "NOEMM": 7}
+LAMP = "C:\\DRIVERS\\CELLDONE.COM"
+OWNER = "vcctrl-boot"
+SETTLE_S = 3.0
+
+
+def num_off():
+    """Num Lock really off. Presses at least once: after a boot the lights can
+    be wrong until a real key makes the BIOS send them (dos/celldone.asm)."""
+    for _ in range(4):
+        vc("key", "numlock")
+        time.sleep(1.0)
+        v = stable_led("numlock")
+        if v is None:
+            return False
+        if not v:
+            return True
+    return False
+
+
+def lamp_says(name):
+    """Does DOS find CONFIG=<name>? True, False, or None: could not tell."""
+    if not num_off():
+        return None
+    vc("type", 'SET | FIND "CONFIG=%s"\n' % name)
+    time.sleep(SETTLE_S)            # FIND has to end before the next line
+    vc("type", "IF NOT ERRORLEVEL 1 %s\n" % LAMP)
+    # Only look from here on: wait_for_prompt presses Num Lock itself.
+    time.sleep(SETTLE_S)
+    return stable_led("numlock")
+
+
+def running(name):
+    if lamp_says("NOSUCH") is not False or lamp_says("") is not True:
+        return None
+    return lamp_says(name)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(
+        description="Restart the target into one boot profile and prove it.")
+    ap.add_argument("profile", help="a menu name, or NAME=DIGIT")
+    ap.add_argument("--check", action="store_true",
+                    help="do not restart, only say whether it is running")
+    a = ap.parse_args(argv)
+    name, _, digit = a.profile.upper().partition("=")
+    digit = digit or MENU.get(name)
+    if digit is None or not str(digit).isdigit():
+        ap.error("unknown profile %s (known: %s)" % (name, ", ".join(MENU)))
+    try:
+        vc("lock", "acquire", "--as", OWNER)
+    except RuntimeError as exc:
+        print("REFUSED: somebody else has the keyboard (%s)" % exc)
+        return 2
+    set_lock_owner(OWNER)
+    try:
+        if not a.check:
+            print("restarting into %s (menu item %s)" % (name, digit))
+            r = select_boot_profile(str(digit))
+            if r is None:
+                print("COULD NOT TELL: it did not get back to a prompt that "
+                      "answers. Look at the camera.")
+                return 2
+            print("  prompt back after %.0f s" % r["ready_s"])
+        elif wait_for_prompt(15) is None:
+            print("COULD NOT TELL: nothing answers the keyboard.")
+            return 2
+        got = running(name)
+    finally:
+        vc("lock", "release", "--as", OWNER, check=False)
+        set_lock_owner(None)
+    if got is None:
+        print("COULD NOT TELL which profile is running. Look at the camera.")
+        return 2
+    print("%s is running" % name if got
+          else "NOT %s: another profile is running" % name)
+    return 0 if got else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

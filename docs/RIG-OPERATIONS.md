@@ -246,6 +246,18 @@ all-clear so they release the hold and unpause. The power-off itself is the
 driver's, and so is the power-on. The owner's approval for a power-on is the
 `rig-power` approval the acting session requested itself, never a relayed one.
 
+### Starting the Gateway in a chosen boot profile
+
+`harness/vcctrl-boot NOEMM` restarts it into that menu entry and then has DOS
+confirm the profile: exit 0 it is running, 1 another one is, 2 could not tell.
+`--check PGSB` only asks, without a restart. The menu cannot be seen while it is
+up, so a missed digit lands on the default (PGSB) and looks like success.
+BLASTER does not tell NOEMM from PGSB: they set the same one, so `vcctrl-cell`
+accepts either. Run `--check` before a cell that depends on it.
+
+NOEMM is PGSB without EMM386, for 32-bit games that need more than 32 MB. All
+transfers still go through NET, which keeps EMM386.
+
 ## Where the rest lives
 
 - Tool calls, locking and confirmation: `MCP-SERVER.md` and the

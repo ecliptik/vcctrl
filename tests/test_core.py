@@ -17518,6 +17518,55 @@ def test_camera_restarts_itself_and_every_picture_carries_its_age():
         check("the page can say %r" % say_, say_ in page)
 
 
+def test_vcctrl_boot_only_believes_dos_about_the_profile():
+    """A menu digit is typed blind and a miss lands on the default profile,
+    which looks like success. vcctrl-boot asks DOS (SET | FIND, then
+    CELLDONE.COM lights Num Lock on a match) and must say "could not tell"
+    when its two known questions do not come out right."""
+    import importlib.machinery as _m
+    import importlib.util as _u
+    print("\nvcctrl-boot: the profile is proved, not assumed")
+    path = os.path.join(HERE, os.pardir, "harness", "vcctrl-boot")
+    spec = _u.spec_from_loader("vcctrl_boot", _m.SourceFileLoader(
+        "vcctrl_boot", path))
+    b = _u.module_from_spec(spec)
+    spec.loader.exec_module(b)
+    st = {"num": True, "hit": False, "config": "PGSB", "lamp": "ok",
+          "booted": []}
+
+    def vc(*a, **k):
+        if a[:2] == ("key", "numlock"):
+            st["num"] = not st["num"]
+        elif a[0] == "type" and "FIND" in a[1]:
+            want = a[1].split('"')[1]
+            st["hit"] = want in "CONFIG=%s" % st["config"]
+        elif a[0] == "type":
+            if (st["lamp"] == "ok" and st["hit"]) or st["lamp"] == "always":
+                st["num"] = True
+        return ""
+
+    def boot(d):
+        st["booted"].append(d)
+        st["config"] = st.get("lands", "NOEMM")
+        return {"ready_s": 80}
+    b.vc, b.SETTLE_S = vc, 0
+    b.time = type("T", (), {"sleep": staticmethod(lambda s: None)})
+    b.stable_led = lambda n: st["num"]
+    b.wait_for_prompt = lambda t: 1.0
+    b.select_boot_profile = boot
+    b.set_lock_owner = lambda n: None
+    check("NOEMM is menu item 7 and comes up", b.main(["NOEMM"]) == 0
+          and st["booted"] == ["7"], st)
+    st["lands"] = "PGSB"
+    check("a missed digit is not called success", b.main(["noemm"]) == 1)
+    check("--check restarts nothing", b.main(["--check", "PGSB"]) == 0
+          and len(st["booted"]) == 2)
+    for lamp in ("dead", "always"):
+        st["lamp"] = lamp
+        check("a light that is %s: could not tell" % lamp,
+              b.main(["--check", "PGSB"]) == 2)
+
+
 def test_a_hidden_tab_closes_its_picture_streams():
     """Reported 2026-10-18: returning to a web KVM tab replayed every frame
     it had missed, fast, until it caught up with now. Measured on the live
