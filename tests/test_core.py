@@ -17658,6 +17658,42 @@ def test_a_file_that_never_came_leaves_a_picture():
           is False and typed == ["N.LOG"] and "/x.jpg" in said[0][1], said)
 
 
+def test_the_night_watch_calls_once_and_never_calls_blind_still():
+    """vcctrl-watch: one message per trouble and one when it ends. With no
+    pictures it must say so, not that the picture stands still."""
+    import importlib.machinery as _m
+    import importlib.util as _u
+    print("\nvcctrl-watch: when it calls")
+    path = os.path.join(HERE, os.pardir, "harness", "vcctrl-watch")
+    spec = _u.spec_from_loader("vcctrl_watch", _m.SourceFileLoader(
+        "vcctrl_watch", path))
+    o = _u.module_from_spec(spec)
+    spec.loader.exec_module(o)
+    w = o.Watch(360, 600, 15, 0)
+    check("a moving picture: nothing", w.look(60, 0.5, True, 29500) == [])
+    check("still for 5 min: nothing", w.look(360, 0.0, True, 29500) == [])
+    got = w.look(420, 0.0, True, 29500)
+    check("still for 6 min: called", len(got) == 1 and "6 min" in got[0], got)
+    check("and only once", w.look(480, 0.0, True, 29500) == [])
+    got = w.look(540, 0.5, True, 29500)
+    check("it says when that is over", got and got[0].startswith("over"), got)
+
+    w = o.Watch(360, 600, 15, 0)
+    said = [w.look(t, None, True, 29500) for t in range(60, 1260, 60)]
+    said = [x for one in said for x in one]
+    check("no pictures: blind, once, and not still",
+          said == ["no camera picture for 10 min"], said)
+
+    w = o.Watch(360, 600, 15, 0)
+    check("off", w.look(60, 0.5, False, 0) == ["the plug is off"])
+    check("on again", w.look(120, 0.5, True, 29500)
+          == ["over: the plug is off"])
+    check("a low draw", w.look(180, 0.5, True, 4000)
+          == ["it draws only 4 W"])
+    check("an unreadable plug is not an alarm",
+          o.Watch(360, 600, 15, 0).look(60, 0.5, None, None) == [])
+
+
 def test_the_timed_switch_off_never_cuts_a_running_machine():
     """vcctrl-off-when-idle runs on a timer with no agent awake, so its only
     judge is this order: keyboard, transfer, picture, then DOS answering."""

@@ -1,0 +1,127 @@
+#!/usr/bin/env python3
+"""Watch a run through the night and call for help. Touches nothing.
+
+    vcctrl-watch --still 6 --until 08:00
+
+Once a minute: the plug, and one room-camera picture compared with the last.
+It types nothing and switches nothing. It prints one ALERT line when
+
+  - the picture has stood still for --still minutes (a hang, or the end)
+  - there has been no camera picture for --blind minutes
+  - the plug is off, or the draw is under --watts
+
+and one more when that is over. Whoever is on call follows those lines
+(journalctl -f | grep ALERT). --tell NAME also sends them on the bus, to somebody
+else: the bus refuses a message to yourself.
+A picture that is moving is not proof that the run is healthy.
+
+--until is the next time the clock reads that. Exit 0 then.
+"""
+
+import argparse
+import datetime as dt
+import os
+import subprocess
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, os.pardir, "bin"))
+from vcctrl_common import vc_json, grab_camera, moved, MOVED  # noqa: E402
+
+
+class Watch(object):
+    """What each look means. No I/O, so the tests can drive it."""
+
+    def __init__(self, still_s, blind_s, watts, now):
+        self.still_s, self.blind_s, self.watts = still_s, blind_s, watts
+        self.changed = self.seen = now
+        self.raised = {}
+
+    def look(self, now, share, on, mw):
+        """share: how much of the picture changed, None for no picture.
+        Returns the messages this look is worth, mostly none."""
+        if share is not None:
+            self.seen = now
+            if share >= MOVED:
+                self.changed = now
+        blind = now - self.seen
+        # A still time is only as good as the pictures behind it: with none
+        # coming, say blind and not still.
+        still = 0 if blind else now - self.changed
+        state = {
+            "power": ("the plug is off" if on is False else
+                      "it draws only %.0f W" % (mw / 1000.0)
+                      if mw is not None and mw < self.watts * 1000 else None),
+            "picture": ("no camera picture for %d min" % (blind / 60)
+                        if blind >= self.blind_s else None),
+            "still": ("the picture has stood still for %d min: hung, or done"
+                      % (still / 60) if still >= self.still_s else None)}
+        out = []
+        for key, bad in state.items():
+            # Blind says nothing about still: neither raise it nor clear it.
+            if key == "still" and blind:
+                continue
+            if bad and key not in self.raised:
+                self.raised[key] = bad
+                out.append(bad)
+            elif not bad and key in self.raised:
+                out.append("over: " + self.raised.pop(key))
+        return out
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description="Watch a run, touch nothing.")
+    ap.add_argument("--still", type=float, default=20, metavar="MIN")
+    ap.add_argument("--blind", type=float, default=10, metavar="MIN")
+    ap.add_argument("--watts", type=float, default=15)
+    ap.add_argument("--until", required=True, help="HH:MM, the next one")
+    ap.add_argument("--every", type=float, default=60, metavar="SEC")
+    ap.add_argument("--tell", default="",
+                    help="bus names, comma-separated, never your own")
+    a = ap.parse_args(argv)
+    end = dt.datetime.combine(dt.date.today(),
+                              dt.time(*map(int, a.until.split(":"))))
+    if end <= dt.datetime.now():
+        end += dt.timedelta(days=1)
+    w = Watch(a.still * 60, a.blind * 60, a.watts, time.time())
+    last = None
+    while dt.datetime.now() < end:
+        share = on = mw = None
+        try:
+            p = vc_json("power", "state").get("power") or {}
+            on, mw = p.get("on"), p.get("power_mw")
+        except Exception as exc:                # noqa: BLE001  keep watching
+            print("plug: %s" % exc, flush=True)
+        shot = grab_camera("watch")
+        if shot:
+            keep = os.path.join(os.path.dirname(shot), "watch-last.jpg")
+            try:
+                share = moved(last, shot) if last else 1.0
+                os.replace(shot, keep)
+                last = keep
+            except Exception as exc:            # noqa: BLE001  a torn picture
+                print("picture: %s" % exc, flush=True)
+        said = w.look(time.time(), share, on, mw)
+        print(dt.datetime.now().strftime("%H:%M:%S"), "changed",
+              "-" if share is None else "%.4f" % share, "on", on, "mW", mw,
+              flush=True)
+        for text in said:
+            print("ALERT", text, flush=True)
+            for who in filter(None, a.tell.split(",")):
+                try:
+                    r = subprocess.run(
+                        ["ws", "send", who, "Gateway watch: " + text,
+                         "--card", "vcctrl", "--ttl", "2h"], timeout=60,
+                        capture_output=True, text=True)
+                    if r.returncode:
+                        print("could not send: %s" % r.stderr.strip(),
+                              flush=True)
+                except (OSError, subprocess.TimeoutExpired) as exc:
+                    print("could not send: %s" % exc, flush=True)
+        time.sleep(a.every)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

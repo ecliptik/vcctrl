@@ -291,6 +291,25 @@ batch that draws nothing. From a timer, with the bus settings passed on:
 Whoever has the hold must let it end by then, or the switch-off waits for it.
 `--dry-run` switches nothing, but it still types the check.
 
+### Watching a run overnight
+
+`harness/vcctrl-watch --still 6 --until 08:00` looks once a minute and touches
+nothing. It prints an `ALERT` line when the picture has stood still for that many
+minutes (a hang, or the end of the batch), when no camera picture comes, or when
+the plug is off or draws little, and one more when that is over. Ask whoever runs
+the batch for its longest unchanged screen, and stay well above it.
+
+Start it with `systemd-run --user --unit=gw-watch`, as above. An agent on call
+then waits in the background for the first line, and starts the wait again after
+each alert. The second test matters: a dead watch looks like a quiet night.
+
+    until journalctl --user -u gw-watch --since "$SINCE" -o cat | grep ALERT
+    do systemctl --user is-active -q gw-watch || { echo ENDED; break; }; sleep 30
+    done
+
+`--tell lab` also sends the alerts on the bus. Your own name does not work there:
+the bus refuses a message to yourself.
+
 **A full C: looks like a network fault.** The transfer's first check writes a
 small file, so with no space left it ends as `no-net` (2026-12-22). The screen
 says "Insufficient disk space".

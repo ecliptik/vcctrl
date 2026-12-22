@@ -848,6 +848,20 @@ def grab_camera(tag):
     return dest
 
 
+# Share of pixels that changed clearly. The blinking cursor is about 0.0002
+# of the picture; anything a game draws is far more.
+MOVED = 0.002
+
+
+def moved(a, b):
+    """The share of the picture that differs between two camera files."""
+    from PIL import Image, ImageChops, ImageFilter
+    ims = [Image.open(p).convert("L").resize((960, 540)).filter(
+        ImageFilter.BoxBlur(1)) for p in (a, b)]
+    hist = ImageChops.difference(*ims).histogram()
+    return sum(hist[16:]) / float(sum(hist))
+
+
 def read_camera_screen(shot):
     """OCR of a room-camera frame. WORDS ONLY: its digits are not evidence.
 
