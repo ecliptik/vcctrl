@@ -66,7 +66,9 @@ What the owner does:
 5. While the case is open: press the clock module (U60) firmly into its socket
    and check its battery sits tight. It misread once on 12-21, five days after
    the last swap [log].
-6. At the Pi: push the room camera's USB plug in firmly (OPEN-FAULTS sec. 31).
+6. At the Pi: push the room camera's USB plug in firmly, or better, give it
+   another cable (OPEN-FAULTS sec. 31). It is the only picture we have
+   overnight, and it dropped to under one a second twice this week.
 7. Cord back in. The monitor must be on, or the camera sees nothing.
 8. **Stay until `C:\>` appears**, about a minute. If the BIOS stops and asks for
    a key, only the owner answers it: no agent goes into BIOS setup. No BIOS

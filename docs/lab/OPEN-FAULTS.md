@@ -2640,7 +2640,7 @@ see sec. 18 for why). This report is corroboration that the gap sec. 18
 already flags is a real cost to more than one caller, not a new finding on
 its own; no code change made here.
 
-## 31. The room camera loses most of its frames to USB errors while the Gateway is on — OPEN, seen 2026-12-21
+## 31. The room camera loses most of its frames to USB errors, on and off — OPEN, seen 2026-12-21 and 12-22
 
 The camera sends 30 frames a second. At 21:03 PT, with the Gateway on, one or
 two arrived. It is not the software: a new camera process and a reset of the
@@ -2655,9 +2655,15 @@ as damaged (`V4L2_BUF_FLAG_ERROR`). ffmpeg drops those without a word at
 | 21:03 to 21:05, seven readings | on | 0.9 to 2.1 |
 | 21:06, 20 s after the plug went off | off | 29.5, twice |
 
-Going off cured it at once, so the noise comes with the Gateway or its monitor.
-What is not known: which of the two, by what path (the PS/2 lead, a shared
-ground, the mains), and why it was mild all afternoon. The black picture is
+| 12-22 08:27, 11:04, 14:48 | on | 29.2, 28.5, 29.5 |
+| 12-22 09:20, four readings | on | 3.0 to 3.6 |
+| 12-22 15:12 to 15:14, nine readings | **off** since 15:11 | 0.2 to 0.9 |
+
+**CORRECTED 2026-12-22: it is not the Gateway.** On 12-21 switching it off seemed
+to cure it at once, and this section blamed the Gateway. A day later the same
+-71 came with the plug off (276 lost packets in 2 s of kernel trace), so the
+cure was a coincidence. It comes and goes by itself within hours. What is left:
+the camera's plug, its cable, the camera, or something else on the mains. The black picture is
 also smaller (42 KB against 155 KB), which could explain a part of the
 difference but not all of it: larger pictures of a lit screen came through fine
 in the afternoon.
