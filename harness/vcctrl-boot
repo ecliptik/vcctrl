@@ -20,6 +20,7 @@ Exit: 0 that profile is running, 1 another one is, 2 could not tell.
 
 import argparse
 import os
+import signal
 import sys
 import time
 
@@ -110,13 +111,15 @@ def main(argv=None):
     if moving:
         print("REFUSED: a transfer is running")
         return 2
+    mine = True     # before the acquire: a kill can land right behind it
     try:
-        vc("lock", "acquire", "--as", OWNER)
-    except RuntimeError as exc:
-        print("REFUSED: somebody else has the keyboard (%s)" % exc)
-        return 2
-    set_lock_owner(OWNER)
-    try:
+        try:
+            vc("lock", "acquire", "--as", OWNER)
+        except RuntimeError as exc:
+            mine = False    # maybe another vcctrl-boot's, under this same name
+            print("REFUSED: somebody else has the keyboard (%s)" % exc)
+            return 2
+        set_lock_owner(OWNER)
         if not a.check:
             print("restarting into %s (menu item %s)" % (name, digit))
             r = select_boot_profile(str(digit))
@@ -133,8 +136,9 @@ def main(argv=None):
                 return 2
         got = running(name)
     finally:
-        vc("lock", "release", "--as", OWNER, check=False)
-        set_lock_owner(None)
+        if mine:
+            vc("lock", "release", "--as", OWNER, check=False)
+            set_lock_owner(None)
     if got is None:
         print("COULD NOT TELL which profile is running. Look at the camera.")
         return 2
@@ -143,5 +147,13 @@ def main(argv=None):
     return 0 if got else 1
 
 
+def catch_kills():
+    """A plain kill has to reach main's `finally`: the lock left by a check
+    that was stopped refused a power off for half a minute (2026-12-23)."""
+    for sig in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, lambda n, _f: sys.exit(128 + n))
+
+
 if __name__ == "__main__":
+    catch_kills()
     sys.exit(main())

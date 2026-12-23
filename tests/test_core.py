@@ -17565,6 +17565,28 @@ def test_vcctrl_boot_only_believes_dos_about_the_profile():
     import importlib.util as _u
     print("\nvcctrl-boot: the profile is proved, not assumed")
     path = os.path.join(HERE, os.pardir, "harness", "vcctrl-boot")
+    # Killed while it waits, it still lets the keyboard go.
+    import subprocess
+    fake = (
+        "import sys, time\n"
+        "from importlib.machinery import SourceFileLoader\n"
+        "import importlib.util as u\n"
+        "l = SourceFileLoader('b', sys.argv[1])\n"
+        "b = u.module_from_spec(u.spec_from_loader('b', l)); l.exec_module(b)\n"
+        "b.vc = lambda *a, **k: print(*a, flush=True)\n"
+        "b.transfer_running = lambda: False\n"
+        "b.boot_left = lambda now: 0\n"
+        "b.wait_for_prompt = lambda s: time.sleep(30)\n"
+        "b.catch_kills()\n"
+        "b.main(['--check', 'PGSB'])\n")
+    pr = subprocess.Popen([sys.executable, "-c", fake, path],
+                          stdout=subprocess.PIPE, text=True)
+    first = pr.stdout.readline()
+    pr.terminate()
+    rest = pr.communicate(timeout=20)[0]
+    check("a killed check releases the keyboard lock",
+          "acquire" in first and "release" in rest and pr.returncode == 143,
+          (first, rest, pr.returncode))
     spec = _u.spec_from_loader("vcctrl_boot", _m.SourceFileLoader(
         "vcctrl_boot", path))
     b = _u.module_from_spec(spec)
