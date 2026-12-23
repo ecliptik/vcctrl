@@ -392,6 +392,10 @@ def read_env_text():
 # text appears only once DOS is back at the prompt.
 CAM_FOUND = "VOLUMEINDRIVE"
 CAM_NOT_FOUND = "PARAMETERMISSING"
+# The same line's other half. On 2026-12-22 the line came back as "Required
+# paraneter aes" from a picture a person reads easily: the text slopes, and one
+# lost word refused a good cell. Either half is the whole answer.
+CAM_ALSO = {CAM_NOT_FOUND: "REQUIREDPARAMETER"}
 CAM_IDLE = "MSDOSVERSION"
 CAM_KNOWN_SET = 'SET | FIND /I "COMSPEC="'
 CAM_KNOWN_UNSET = 'SET | FIND /I "ZZNOSUCHVAR="'
@@ -429,7 +433,8 @@ def _cam_see(phrases, tries=20):
         if shot is None:
             continue
         text = read_camera_screen(shot)
-        seen = [p for p in phrases if _cam_on_screen(p, text)]
+        seen = [p for p in phrases if _cam_on_screen(p, text)
+                or (p in CAM_ALSO and _cam_on_screen(CAM_ALSO[p], text))]
         if seen:
             return seen
     return None
@@ -447,7 +452,7 @@ def _cam_clear():
 def camera_ask(query, absent_passes=False):
     """Did the FIND in `query` match? True, False, or None: COULD NOT READ."""
     if any(_cam_on_screen(p, query)
-           for p in (CAM_FOUND, CAM_NOT_FOUND, CAM_IDLE)):
+           for p in (CAM_FOUND, CAM_NOT_FOUND, CAM_IDLE, *CAM_ALSO.values())):
         print("     (the question itself contains an answer phrase)")
         return None
     prime = CAM_KNOWN_SET if absent_passes else CAM_KNOWN_UNSET

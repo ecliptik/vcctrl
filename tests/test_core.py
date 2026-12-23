@@ -18382,7 +18382,24 @@ def test_cell_camera_witness_asks_dos_and_never_trusts_a_digit():
     typed = ("C:\\>IF NOT ERRORLEVEL 1 VOL\nC:\\>IF ERRORLEVEL 1 TYPE\n"
              "C:\\>VER\nC:\\>SET | FIND /I \"COMSPEC=\" > NUL")
     check("the typed commands match no answer phrase",
-          not any(cell._cam_on_screen(p, typed) for p in ph))
+          not any(cell._cam_on_screen(p, typed)
+                  for p in ph + tuple(cell.CAM_ALSO.values())))
+    # The refusal of 2026-12-22 22:06, as tesseract read it. The picture says
+    # "Required parameter missing", plainly.
+    real_read, real_grab = cell.read_camera_screen, cell.grab_camera
+    cell.grab_camera = lambda tag: "x.jpg"
+    try:
+        for text, want in (
+                ("CARESBASEDIF NOT ERRORLEVEL 1 VOL\nC:NACSBASEDIF ERRORLEV)\n"
+                 "Required paraneter aes \u2014\n\nC\\ACSBASED",
+                 [cell.CAM_NOT_FOUND]),
+                (shown[0], [cell.CAM_FOUND]), (typed, None)):
+            cell.read_camera_screen = lambda shot, _t=text: _t
+            got = cell._cam_see([cell.CAM_FOUND, cell.CAM_NOT_FOUND], tries=1)
+            check("the screen %r is read as %s" % (text[-30:], want),
+                  got == want, got)
+    finally:
+        cell.read_camera_screen, cell.grab_camera = real_read, real_grab
 
     # Opt-in, and refused before anything is typed.
     sent = []
