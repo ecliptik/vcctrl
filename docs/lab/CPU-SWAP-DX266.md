@@ -158,7 +158,11 @@ Conditions:
 - the known-answer run passed;
 - an agent is on call who can work the plug, with the usual rule: one power
   cycle, and a second hang ends the night;
-- runs go in batches, for the restart reason above.
+- runs go in batches, for the restart reason above;
+- `vcctrl-watch --still 10` is running (RIG-OPERATIONS.md). The longest still
+  screens are 6 minutes (dosags) and about 2 minutes inside a batch (sdlports).
+  Transfers and the prompt after a batch stand still too: those alerts are not
+  hangs.
 
 The OverDrive goes back the next day with the same steps: J22 to 5-6, J19 to
 1-2, and the right-hand column of the checks.
