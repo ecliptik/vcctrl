@@ -55,6 +55,21 @@ $(OUTDIR)/RTCLOG.COM: rtclog.asm | $(OUTDIR)
 	$(ASM) $(ASMFLAGS) -o $@ $<
 	@echo "built $@ ($$(stat -c%s $@) bytes)"
 
+# DEMOCARD needs a C compiler: Open Watcom, by default the copy vendored in the
+# sibling dinspect checkout. Not in `all`, which must build in a bare clone.
+WATCOM ?= $(abspath ../../dinspect/tools/watcom)
+WCL    := INCLUDE=$(WATCOM)/h WATCOM=$(WATCOM) PATH=$(WATCOM)/binl:$$PATH wcl
+WFLAGS := -bt=dos -ms -zq -w4 -k8192
+
+demo: $(OUTDIR)/DEMOCARD.EXE
+
+$(OUTDIR)/DEMOCARD.EXE: democard.c democpu.c democpu.h | $(OUTDIR)
+	$(WCL) -c $(WFLAGS) -0 -fo=$(OUTDIR)/democard.o democard.c
+	$(WCL) -c $(WFLAGS) -5 -fo=$(OUTDIR)/democpu.o democpu.c
+	$(WCL) $(WFLAGS) -fe=$@ $(OUTDIR)/democard.o $(OUTDIR)/democpu.o
+	@rm -f $(OUTDIR)/democard.o $(OUTDIR)/democpu.o
+	@echo "built $@ ($$(stat -c%s $@) bytes)"
+
 # The only thing that writes outside this repository. Refuses rather than
 # creating the directory: if PAYLOAD is not there, this is not the machine
 # that holds the card image, and silently making one would put the COMs
@@ -68,4 +83,4 @@ install: all
 clean:
 	rm -rf $(OUTDIR)
 
-.PHONY: all clean install
+.PHONY: all clean install demo

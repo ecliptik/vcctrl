@@ -321,6 +321,29 @@ the file. Three on 2026-12-22 are unexplained: the command was typed whole and
 the Gateway never logged in to the FTP server. A fourth was our own
 `vcctrl-boot --check`, typed into the running transfer; it now refuses then.
 
+### A demo for somebody who only watches
+
+`harness/vcctrl-demo` plays a list of scenes. Before each one a card fills the
+monitor for 8 seconds: the four-letter ID, the game, and the CPU, video card and
+sound as `DEMOCARD.EXE` reads them at that moment. If they are not as listed, the
+card says so and the scene is skipped.
+
+    make -C dos demo                          # once: DEMOCARD.EXE
+    harness/vcctrl-demo check scenes.tsv      # touches nothing
+    harness/vcctrl-demo build scenes.tsv OUT
+    harness/vcctrl-demo send OUT              # to C:\DEMO, two restarts
+    harness/vcctrl-demo run OUT --tell lab    # hold rig.gateway2000 first
+
+The columns are in the script's own text (`head -60`). IDs and titles come from
+the lab repo's `demo/IDS.tsv`, never from the scene list. **Every scene must end by
+itself**: DOS cannot stop a program from outside. A scene that waits for a key, a
+crash or a restart that is not proven stops the demo: no more keys, a message, and
+the machine stays as it is. 15 minutes at most, about 100 s for each restart
+included. What was shown and skipped is in `C:\XFER\OUT\DEMO.LOG`.
+
+The cards are in text mode, which the capture stick cannot lock to: only the room
+camera sees them.
+
 ## Where the rest lives
 
 - Tool calls, locking and confirmation: `MCP-SERVER.md` and the

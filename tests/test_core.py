@@ -18262,6 +18262,131 @@ def test_cell_batch_waits_for_its_light_and_types_nothing():
     check("an unreadable light refuses", arm([None]) is None)
 
 
+def test_demo_checks_its_list_and_stops_at_the_first_wrong_thing():
+    """harness/vcctrl-demo (lab, 2026-12-23): somebody only watches, so the
+    list is refused before, and a stopped demo sends no more keys."""
+    print("\ndemo runner")
+    import contextlib
+    import io
+    import tempfile
+    demo = _load("harness/vcctrl-demo", "demo_t")
+    ids = [{"id": i, "game": "DOSKUTSU", "build": b, "sound": "AdLib",
+            "scene": "QA", "setting": "cap off", "listen_or_look": "music"}
+           for i, b in (("CRAB", "new"), ("FERN", "1.8.3"), ("HAWK", "new"))]
+
+    def sc(i, **kw):
+        return dict({"id": i, "dir": "C:\\GAME", "command": "PLAY.EXE -x",
+                     "set": "A=1 B=2", "profile": "PGSB", "cpu": "PODP5/486DX2",
+                     "video": "MACH64", "sound": "SB", "seconds": "45"}, **kw)
+
+    def wrong(*scenes, rows=ids):
+        with contextlib.redirect_stdout(io.StringIO()):
+            return " | ".join(demo.problems(list(scenes), rows))
+
+    good = [sc("CRAB"), sc("FERN", profile="PGGUS", sound="GUS"),
+            sc("HAWK", profile="PGGUS", sound="")]
+    check("a good list has nothing wrong", wrong(*good) == "", wrong(*good))
+    for what, scene, word in (
+            ("an ID that is not listed", sc("YARN"), "not in the ID list"),
+            ("the network profile", sc("CRAB", profile="NET"), "profile"),
+            ("an unknown card", sc("CRAB", video="MACH46"), "video MACH46"),
+            ("no length", sc("CRAB", seconds=""), "seconds"),
+            ("no extension", sc("CRAB", command="PLAY"), "NAME.EXE"),
+            ("a redirection", sc("CRAB", command="PLAY.EXE > X"), "no < >"),
+            ("a bad setting", sc("CRAB", set="A"), "NAME=VALUE"),
+            ("a line DOS would cut", sc("CRAB", command="PLAY.EXE " + "x" * 120),
+             "too long for a DOS line"),
+            ("over 15 minutes", sc("CRAB", seconds="900"), "the limit is")):
+        got = wrong(scene)
+        check(what + " is refused", word in got, got)
+    check("an ID used twice is refused", "twice" in wrong(good[0], good[0]))
+    check("a doubled ID list is refused", "twice in the ID list"
+          in wrong(good[0], rows=ids + ids[:1]))
+    long_row = [dict(ids[0], listen_or_look="word " * 20)]
+    check("text the card has no room for is refused",
+          "note2 is" in wrong(good[0], rows=long_row))
+    two = demo.card_text(dict(ids[0], listen_or_look="music, effects as PC "
+                              "speaker beeps"), 1, 1, 5)
+    check("a long note takes the second row",
+          len(two["note"]) <= 39 and two["note2"].endswith("BEEPS"), two)
+
+    plan = demo.plan_of(good)
+    check("neighbours of one profile are one part",
+          [(p["profile"], p["ids"]) for p in plan["parts"]]
+          == [("PGSB", ["CRAB"]), ("PGGUS", ["FERN", "HAWK"])], plan)
+    check("the restart between them counts", plan["total_s"]
+          == 3 * (45 + demo.CARD_S + demo.GAP_S) + demo.RESTART_S
+          + demo.CARD_S, plan)
+    out = demo.files_of(good, ids)
+    b1, b2 = out["PART1.BAT"], out["PART2.BAT"]
+    check("DOS line ends everywhere",
+          all(t.count("\n") == t.count("\r\n") for t in out.values()))
+    check("part 1 names what comes after the restart",
+          "FERN /NEXT\r\n" in b1 and "/LAST" not in b1)
+    check("the last part has the end card",
+          "HAWK /LAST\r\n" in b2 and "/NEXT" not in b2)
+    check("every part ends with the light and nothing after it",
+          all(b.endswith(demo.LAMP + "\r\n") for b in (b1, b2)))
+    check("a skipped scene goes to the next one, the last to the end",
+          "FERN\r\nIF ERRORLEVEL 1 GOTO HAWK\r\n" in b2
+          and "HAWK\r\nIF ERRORLEVEL 1 GOTO PARTEND\r\n" in b2)
+    check("settings are cleared after the scene",
+          b1.index("CALL PLAY.EXE") < b1.index("SET A=\r\n")
+          and "SET B=\r\n" in b1)
+
+    def play(running="PGSB", ends=("done", "done"), boots=0, share=0.3):
+        """What was typed and booted, and the exit code."""
+        did, ends = [], list(ends)
+
+        class Cell(object):
+            batch_arm = staticmethod(lambda: 7)
+
+            @staticmethod
+            def batch_wait(secs, armed):
+                did.append("wait")
+                return ends.pop(0)
+
+        def bootmain(argv):
+            if argv[0] == "--check":
+                return 0 if argv[1] == running else 1
+            did.append("boot " + argv[0])
+            return boots
+        demo._script = lambda name: Cell
+        demo.boot = type("B", (), {"main": staticmethod(bootmain)})
+        demo.vc = lambda *a, **k: did.append(a[1].strip()) \
+            if a[0] == "type" else ""
+        demo.set_lock_owner = lambda n: None
+        demo.wait_for_prompt = lambda t: 0.0
+        demo.grab_camera = lambda tag: tag
+        demo.moved = lambda a, b: share
+        demo.time = type("T", (), {"sleep": staticmethod(lambda s: None)})
+        with tempfile.TemporaryDirectory() as t, \
+                contextlib.redirect_stdout(io.StringIO()) as said:
+            with open(os.path.join(t, "plan.json"), "w") as f:
+                json.dump(plan, f)
+            return demo.run(t, ""), did, said.getvalue()
+
+    p1, p2 = "C:\\DEMO\\PART1.BAT", "C:\\DEMO\\PART2.BAT"
+    r = play()
+    check("both parts play, with a restart between only",
+          r[:2] == (0, [p1, "wait", "boot PGGUS", p2, "wait"]), r)
+    r = play(running="NOEMM")
+    check("a wrong profile at the start is restarted first",
+          r[0] == 0 and r[1][0] == "boot PGSB", r)
+    for how in ("timeout", "restarted", "unknown"):
+        r = play(ends=(how,))
+        check("%s: stopped, nothing more typed" % how,
+              r[:2] == (1, [p1, "wait"]) and "STOPPED" in r[2], r)
+    r = play(boots=2)
+    check("an unproven restart stops it",
+          r[:2] == (1, [p1, "wait", "boot PGGUS"]), r)
+    r = play(share=0.004)
+    check("a first card that never came up stops it at once",
+          r[:2] == (1, [p1]), r)
+    r = play(share=None)
+    check("no camera picture is not a reason to stop", r[0] == 0, r)
+
+
 def test_cell_camera_witness_asks_dos_and_never_trusts_a_digit():
     """--witness camera (lab, 2026-12-21): with no VGA capture a cell may run
     on the room camera, opt-in. Run against a small fake DOS with FIND's exit
