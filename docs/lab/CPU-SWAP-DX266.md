@@ -21,32 +21,40 @@ A small crescent on the board marks pin 1, or pins 1-2, of each block [guide].
 
 | Jumper | What | OverDrive 83 | 486DX2-66 | Source |
 |---|---|---|---|---|
-| **J22** | CPU type | 5-6 | **3-4** | guide, board legend |
-| **J19** | Clock multiplier | 1-2 (2.5x) | **2-3** (2x) | guide |
-| J23 | CPU voltage | 3-5 and 4-6 (5 V) | the same | guide; that both chips are 5 V parts is believed |
-| J26, J27, J28 | 33 MHz bus | 2-3, 1-2, 1-2 | the same | guide; that both need 33 MHz is believed (2.5 x 33 = 83, 2 x 33 = 66) |
-| J20 | SL type | 2-3 (default) | leave it | guide |
-| J21 | SX type | 1-2 (not an SX) | the same | guide |
+| **J19** | Clock multiplier | 1-2 (2.5x) | **2-3** (2x) | owner's card, guide, board print |
+| **J22** | CPU type | 5-6 | **3-4** | owner's card, guide, board print |
+| J20 | SL type | 2-3 | the same | owner's card, guide |
+| J21 | SX type | 1-2 | the same | owner's card, guide |
+| J24, J25, J29 | | 2-3 each | the same | owner's card |
+| J26, J27, J28 | 33 MHz bus | 2-3, 1-2, 1-2 | the same | owner's card, guide |
+| J23 | CPU voltage | 5 V (3-5 and 4-6) | **do not touch** | guide; not on the card |
 
 So two jumpers move, J22 and J19, and nothing else should need to.
 
 - **Never set J23 to 3.3 V** (1-3 and 2-4). On some of these boards the parts
   for it at U50 are missing [guide].
-- **J22 for this chip: 3-4.** That is the guide's setting for a plain DX2, and a
-  write-back DX2 should run there too, in write-through mode [believed: forum
-  posts and general knowledge], so the marking on the chip does not matter. The
-  board's own legend fits: 5-6 `P24D`, 3-4 `SX,DX`, 1-2 `SX OVRDRV` [read from
-  the owner's photo]. The CPUID (family 4 model 3, 2026-12-16) does not settle
-  it: a write-back chip in write-through mode reads the same.
-- **The owner's own jumper card** has the OverDrive at J19 1-2 and J20 2-3
-  [owner]. Both agree with the table.
+- **On the board now, with the OverDrive** [the owner's photos, 2026-12-22]:
+  J19 1-2, J20 2-3, J21 1-2, J22 5-6. All four match the table.
+- **Prints on the board:** J19 `1-2 2.5X, 2-3 2X, NONE 3X`; J22 `5-6 P24D, 3-4
+  SX,DX`, 1-2 an SX OverDrive.
+- **A write-back DX2-66 runs at 3-4 too**, in write-through mode [believed], so
+  the marking on the chip does not matter.
 - **J19 may make no difference on a DX2**, whose multiplier is fixed inside the
   chip [believed]. Set it as the guide says all the same.
-- **What the jumpers were on 12-16 was never written down.** The machine ran
-  both chips that day. If they do not match the OverDrive column now, stop and
-  tell us: what is there works, and the table may be wrong for this board.
 - A 486 too old to know CPUID never finishes POST on this board [guide]. This
   DX2-66 knows it [log], so use the same chip as last time.
+
+### The owner's own card, all four processors
+
+Copied from the photo of the handwritten card [2026-12-22]. J23, the voltage,
+is not on it.
+
+| | J19 | J20 | J21 | J22 | J24 | J25 | J26 | J27 | J28 | J29 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| POD | 1-2 | 2-3 | 1-2 | 5-6 | 2-3 | 2-3 | 2-3 | 1-2 | 1-2 | 2-3 |
+| 5x86 | 2-3 | 1-2 | 1-2 | 5-6 | 2-3 | 2-3 | 2-3 | 1-2 | 1-2 | 2-3 |
+| 66 MHz | 2-3 | 2-3 | 1-2 | 3-4 | 2-3 | 2-3 | 2-3 | 1-2 | 1-2 | 2-3 |
+| 50 MHz | 2-3 | 2-3 | 1-2 | 3-4 | 2-3 | 2-3 | 2-3 | 2-3 | 2-3 | 2-3 |
 
 ## Before
 
@@ -61,13 +69,15 @@ What we do:
 What the owner does:
 
 1. **Pull the power cord.** The plug being off is not enough to work inside.
-2. **Photograph the jumpers J19 to J23 and J26 to J28 first**, and how the
-   OverDrive sits (its pin 1 corner).
+2. **Photograph how the OverDrive sits** (its pin 1 corner). The jumpers are
+   photographed already. The CF adapter lies loose on top: do not pull its cable.
 3. Swap the chip (the socket has a lever), move J22 and J19.
 4. **Cooling:** the DX2-66 has its own heatsink and fan, labelled "66Mhz"
-   [owner's photo]. The heatsink stays on the chip. Not known: the fan's plug.
-   The board's 3-pin fan header, J36, has unknown pins [guide], so do not plug
-   the fan in there on a guess. **See the fan turn before you leave.**
+   [owner's photo]. The heatsink stays on the chip. The OverDrive's fan runs
+   from J36, printed `J36 FAN` [owner's photo]. The DX2-66's fan may go there
+   **if its label shows the same voltage as the OverDrive's fan.** If it does
+   not, or the plug does not fit, do not plug it in; ask us.
+   **See the fan turn right after power-on. If it does not, switch off at once.**
 5. While the case is open: press the clock module (U60) firmly into its socket
    and check its battery sits tight. It misread once on 12-21, five days after
    the last swap [log].
@@ -75,8 +85,8 @@ What the owner does:
    another cable (OPEN-FAULTS sec. 31). It is the only picture we have
    overnight, and it dropped to under one a second twice this week.
 7. Cord back in. The monitor must be on, or the camera sees nothing.
-8. **Stay until `C:\>` appears**, about a minute. If the BIOS stops and asks for
-   a key, only the owner answers it: no agent goes into BIOS setup. No BIOS
+8. **Stay until the fan turns and `C:\>` appears**, about a minute. If the BIOS stops and
+   asks for a key, only the owner answers it: no agent goes into BIOS setup. No BIOS
    setting is known to differ between the two chips. That is an absence of
    notes, not a check.
 
@@ -158,7 +168,7 @@ The OverDrive goes back the next day with the same steps: J22 to 5-6, J19 to
 Off at once through the retroplug, and log it.
 
 - **No BIOS screen:** seating, the pin 1 corner, then J22 and J19 against the
-  photo. Do not try other jumper positions one by one.
+  table. Do not try other jumper positions one by one.
 - **BIOS screen, then a hang before `C:\>`:** note the last line, one power
   cycle, no more. `CLEAN` (menu item 6) starts without sound, UniVBE or TSRs.
 - **Still nothing:** put the OverDrive and its jumpers back as photographed.

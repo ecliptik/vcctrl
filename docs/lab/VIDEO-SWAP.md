@@ -236,6 +236,45 @@ Steps 1-2 are the operator's. Everything from 3 is the harness's.
    column. Say so explicitly when handing results to the analysis session, or
    the comparison will be made by default.
 
+### UVCONFIG with the room camera as the witness (2026-12-22, not yet tried)
+
+The refusal in step 6 rests on one fact: the capture stick cannot see text mode.
+The room camera films the monitor, so it can. That makes the whole procedure
+visible, and an agent can press the keys, **if the camera is healthy**: `vcctrl
+camera state` at 5 fps or more, and a test shot in `MODE03` that can be read.
+`bin/vcctrl-uvconfig` still refuses; this is done by hand, one key at a time.
+The owner is there for the card anyway and stays until step 6 below is through.
+
+Before the case is opened, on the old card:
+
+1. `COPY C:\UNIVBE\UNIVBE.DRV C:\UNIVBE\UNIVBE.M64` and the same for
+   `UVCONFIG.DAT`. Compare with `FC /B`. Leave the older `.BAK`, `.NEW` and
+   `.OLD` files alone. This is what makes going back safe.
+2. Power off, 0 mW, power cord out. The owner swaps the card and moves the
+   monitor cable to it.
+
+With the new card in:
+
+3. Power on, watch POST on the camera. The old card's driver loads on this first
+   start; it did so on 2026-09-03 and DOS came up. If the screen stays black,
+   start again with `CLEAN` (menu item 6), which loads no UniVBE.
+4. `C:\VGACAP\MODE03`, camera shot. Not readable: stop here, nothing is changed.
+5. `C:\UNIVBE\UVCONFIG.EXE`, camera shot. **Look before every key.** Three runs
+   on record asked nothing; one, on the Mach64, had a menu: it detects the card,
+   you save, you exit. Read which chip it names and which modes it withholds. An
+   unexpected screen: the owner reads and presses.
+6. `C:\VGACAP\MODE12`, then Ctrl-Alt-Del. Back at `C:\>` in PGSB.
+7. Identify: a dinspect scan (it asks the chip, not UniVBE): `S3 ViRGE/DX`, 4 MB.
+   `vcctrl-cardid` needs the log of a game run, so it comes with the first run.
+
+Going back the same evening: power off, cord out, Mach64 in, power on, copy the
+two `.M64` files back over `UNIVBE.DRV` and `UVCONFIG.DAT`, restart, scan again
+(`ATI Mach64 CT (264CT)`, 2 MB). No UVCONFIG needed, so it works without the
+camera too. The files are the same but **the mode list a game log shows is the
+proof**, as always (FINDINGS sec. 23).
+
+About 45 minutes for both directions without any benchmark [estimate].
+
 ### Card swaps are the expensive step; CPU swaps are not -- OPERATOR DECISION 2026-09-03
 
 A card swap needs a physical operator (steps 1 and 4's UVCONFIG run --
@@ -363,6 +402,12 @@ system as doskutsu). Card swapped in from the S3 ViRGE -- **not** "the onboard
 Cirrus" this doc's "Per-card unknowns" section originally flagged as unknown
 access; this is a distinct discrete GD-5434 PCI card, so the onboard-access
 question below remains genuinely open.
+
+> **Doubtful since 2026-12-22.** The owner's photos show the onboard chip: a
+> soldered CL-GD5430 with 1 MB, under the PicoGUS, never removed. No separate
+> Cirrus card is in the owner's parts photos. UniVBE may have called the onboard
+> chip a 5434 [inferred, the two are close relatives]. Only the owner can say
+> whether a PCI Cirrus card exists.
 
 **Identity, from UniVBE's own detection (not asked of the shimmed VBE
 identity -- see step 5's warning above):**
