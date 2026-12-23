@@ -466,6 +466,20 @@ def camera_ask(query, absent_passes=False):
     return seen[0] == CAM_FOUND
 
 
+def _cam_keep_refusal():
+    """Save the picture a refusal rests on; the next question overwrites it."""
+    try:
+        shot = grab_camera("cell-refused-%s" % time.strftime("%H%M%S"))
+        if shot is None:
+            print("   no camera picture at this moment")
+            return
+        lines = [x for x in read_camera_screen(shot).splitlines() if x.strip()]
+        print("   picture: %s" % shot)
+        print("   last lines read: %s" % " | ".join(lines[-4:]))
+    except Exception as exc:                    # noqa: BLE001  a refusal anyway
+        print("   no picture kept: %s" % exc)
+
+
 def camera_env_check(wanted, forbidden, witness):
     """The environment gate, read through the room camera. 0, 1 or 2."""
     print("-- verifying the environment, witness: ROOM CAMERA --")
@@ -474,6 +488,7 @@ def camera_env_check(wanted, forbidden, witness):
             or camera_ask(CAM_KNOWN_UNSET, absent_passes=True) is not False:
         print("   REFUSED: the camera could not tell a variable that is set")
         print("   from one that is not. That is COULD NOT LOOK.")
+        _cam_keep_refusal()
         return 2
     print("   both answers proven on known cases")
 
