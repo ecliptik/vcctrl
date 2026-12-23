@@ -18271,7 +18271,8 @@ def test_demo_checks_its_list_and_stops_at_the_first_wrong_thing():
     import tempfile
     demo = _load("harness/vcctrl-demo", "demo_t")
     ids = [{"id": i, "game": "DOSKUTSU", "build": b, "sound": "AdLib",
-            "scene": "QA", "setting": "cap off", "listen_or_look": "music"}
+            "scene": "QA", "setting": "cap off", "cue": "LISTEN FOR",
+            "listen_or_look": "music"}
            for i, b in (("CRAB", "new"), ("FERN", "1.8.3"), ("HAWK", "new"))]
 
     def sc(i, **kw):
@@ -18305,6 +18306,11 @@ def test_demo_checks_its_list_and_stops_at_the_first_wrong_thing():
     long_row = [dict(ids[0], listen_or_look="word " * 20)]
     check("text the card has no room for is refused",
           "note2 is" in wrong(good[0], rows=long_row))
+    check("a cue the ID list leaves open is refused", "cue ''" in wrong(
+        good[0], rows=[dict(ids[0], cue="")]))
+    look = demo.card_text(dict(ids[0], cue="LOOK AT"), 1, 1, 5)
+    check("the cue comes from the ID list, not from the scene's name",
+          look["note"] == "LOOK AT: MUSIC", look)
     two = demo.card_text(dict(ids[0], listen_or_look="music, effects as PC "
                               "speaker beeps"), 1, 1, 5)
     check("a long note takes the second row",

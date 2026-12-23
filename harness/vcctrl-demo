@@ -13,8 +13,8 @@ scene whose hardware is not as listed says so on its card and is skipped.
 
 SCENES.tsv, tab-separated, header line first, one scene per line, in order:
 
-    id        from IDS.tsv; the game, build, setting and "listen for" come
-              from there too, so nobody types them twice
+    id        from IDS.tsv; the game, build, setting and what to look at
+              or listen for come from there too, so nobody types them twice
     dir       C:\\DOSKUTSU
     command   DKN.EXE and its arguments, or a .BAT; the extension is needed
     set       A=1 B=2, set before the scene and cleared after; may be empty
@@ -83,6 +83,7 @@ COLUMNS = ("id", "dir", "command", "set", "profile", "cpu", "video", "sound",
 KNOWN = {"cpu": {"PODP5", "486DX2", "486DX4", "486", "P5"},
          "video": {"MACH64", "VIRGE", "VIRGEDX", "CIRRUS", "S3"},
          "sound": {"GUS", "SB", "SB16", "ADLIB"}}
+CUES = ("LOOK AT", "LISTEN FOR")    # IDS.tsv's column, first on the card's note
 PROFILES = set(boot.MENU) - {"NET", "CLEAN"}
 CARD_S = 8              # dos/democard.c's CARD_S
 GAP_S = 5               # loading the card twice and the mode changes, a guess
@@ -109,8 +110,8 @@ def card_text(row, n, total, seconds):
         build, " " + build)
     if row.get("setting", "-") not in ("", "-"):
         title += ", " + row["setting"]
-    look = "LOOK AT: " if row.get("scene") == "F45" else "LISTEN FOR: "
-    note = textwrap.wrap((look + row.get("listen_or_look", "")).upper(), WIDTH)
+    note = textwrap.wrap("{cue}: {listen_or_look}".format_map(
+        {"cue": "", "listen_or_look": "", **row}).upper(), WIDTH)
     return {"title": title.upper(),
             "scene": ("%s   %d OF %d   %d SECONDS" % (
                 row.get("scene", ""), n, total, seconds)).upper(),
@@ -158,6 +159,9 @@ def problems(scenes, ids):
         sid = s["id"]
         if sid not in rows:
             bad.append(who + "not in the ID list")
+        elif rows[sid].get("cue", "").upper() not in CUES:
+            bad.append(who + "cue %r in the ID list, known: %s" % (
+                rows[sid].get("cue", ""), ", ".join(CUES)))
         if len(sid) != 4 or not (sid.isascii() and sid.isalpha()
                                  and sid.isupper()):
             bad.append(who + "an ID is four capitals")
