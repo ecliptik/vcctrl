@@ -304,7 +304,8 @@ UVCONFIG run per card (three total) instead of one per card/CPU pair
 
 ## Open questions for the operator
 
-- **Cirrus access**: does fitting a PCI card disable it in BIOS, or is there a
+- **Cirrus access** (probably answered, see the Cirrus result below: take the
+  PCI card out): does fitting a PCI card disable it in BIOS, or is there a
   jumper? Determines whether "swap to Cirrus" means removing the PCI card.
 - **Mach64 monitor check**: if capture does not lock on 512x384, are you
   willing to sit at the monitor for that one mode? It is the only card with a
@@ -395,7 +396,7 @@ settle it and costs one sweep.
 
 ---
 
-## Cirrus result: GD-5434 (discrete PCI card, not the motherboard's onboard chip), UVCONFIG silent again
+## Cirrus result: the onboard GD5430 (UniVBE calls it GD5434), UVCONFIG silent again
 
 Measured 2026-08-31, dossage project (a separate SDL3-DOS port, same physical
 system as doskutsu). Card swapped in from the S3 ViRGE -- **not** "the onboard
@@ -403,11 +404,12 @@ Cirrus" this doc's "Per-card unknowns" section originally flagged as unknown
 access; this is a distinct discrete GD-5434 PCI card, so the onboard-access
 question below remains genuinely open.
 
-> **Doubtful since 2026-12-22.** The owner's photos show the onboard chip: a
-> soldered CL-GD5430 with 1 MB, under the PicoGUS, never removed. No separate
-> Cirrus card is in the owner's parts photos. UniVBE may have called the onboard
-> chip a 5434 [inferred, the two are close relatives]. Only the owner can say
-> whether a PCI Cirrus card exists.
+> **Corrected 2026-12-22: this was the onboard chip.** The owner: the only
+> Cirrus is the one on the motherboard. It is a soldered CL-GD5430 with 1 MB
+> [owner's photo], and UniVBE named it a GD5434. So where this section says
+> "discrete PCI card", read "onboard", and the onboard Cirrus has been brought
+> up under capture after all. Which step switched it on was not written down;
+> the ViRGE had been taken out [log], so that is probably all it needs.
 
 **Identity, from UniVBE's own detection (not asked of the shimmed VBE
 identity -- see step 5's warning above):**
