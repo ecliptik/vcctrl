@@ -6,6 +6,14 @@ cursor, no DOS for more than 5 minutes (normal: about 75 s). Off since 15:34.
 **That the disk is the cause is likely from where the BIOS stands, not
 proven.**
 
+**The second start (15:44, on the owner's word, after 10 minutes off) was
+worse**: 3 minutes 40 seconds with no picture at all, not even the BIOS text,
+and no keyboard light change, so DOS was not reached. The machine drew its
+usual 26 W. Off since 15:48. A bad CF card alone does not normally keep the
+BIOS text away. So the card is no longer the first suspect: a loose contact,
+the power supply, the processor, the video card, or only a monitor that did
+not wake are all open.
+
 ## 1. The next start (only on the owner's word)
 
 1. Off for at least 10 minutes at 0 mW. Then on, once.
@@ -17,18 +25,29 @@ proven.**
 
 ## 2. For the owner: what to look at if it stands again
 
-Pull the power cord out of the picoPSU brick first. Go on only when the fans
-are still.
+**First, with the machine still off: the monitor.** Is it switched on, what
+colour is its light, is the video cable firm at both ends? If the monitor was
+off, the second start tells nothing about the machine: say so and stop here.
 
-1. **The CF card**: pull it out of its adapter, look for a bent pin, push it
-   back in until it is level and firm.
-2. **The adapter** lies loose on top. Is anything metal under it?
-3. **The flat cable**, both ends: adapter and board. Push each one home.
-4. **The adapter's power plug**: push it home.
-5. Before a new start in the machine, **read the card in a USB reader** on
-   another computer (section 3). That shows whether the card itself is alive,
-   and it gives the full copy in the same go.
-6. Card back in, power cord in, tell vcctrl. vcctrl switches it on.
+Then pull the power cord out of the picoPSU brick. Go on only when the fans
+are still. Touch bare metal of the case first.
+
+1. **Look and smell**: anything loose, dark, bulged or burnt, or lying on the
+   board? The CF adapter lies loose on top: is metal under it?
+2. **Power plugs**: picoPSU, the ATX4VC and the plugs on the board. Push each
+   one home. Do not turn any plug round.
+3. **Processor**: is the OverDrive level in its socket, the lever down, the fan
+   plug on?
+4. **Cards**: press the video card down firmly, then the others.
+5. **The CF card**: pull it out of the adapter, look for a bent pin, push it
+   back in. Then the adapter's power plug and both ends of the flat cable.
+6. **Read the card in a USB reader** on another computer while it is out
+   (section 3). That shows whether the card is alive, and gives the full copy.
+7. Power cord in, tell vcctrl; vcctrl switches it on. **Stay for that start**
+   if you can: do the fans turn, does the monitor light change, are there beeps
+   (count them, long or short)? Nobody can hear them from here.
+8. Still no picture: off. Next try, on your word: the flat cable off the board,
+   so without any disk. BIOS text then means adapter, cable or card.
 
 How to read the result:
 
@@ -37,6 +56,7 @@ How to read the result:
 | card is read to the end | stands again | adapter, cable or power plug |
 | card is not seen, or stops with errors | stands | the card |
 | card is read to the end | starts | a bad contact, or the card needed time without power |
+| either | no picture at all | not the card: power, processor, video card or board |
 
 ## 3. The full copy
 
