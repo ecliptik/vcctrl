@@ -13,6 +13,7 @@ is wrong by roughly a factor of three. Never sleep-then-read; wait for the
 state you want and let the call cost be the poll interval.
 """
 
+import datetime
 import difflib
 import json
 import os
@@ -851,6 +852,14 @@ def grab_camera(tag):
 # Share of pixels that changed clearly. The blinking cursor is about 0.0002
 # of the picture; anything a game draws is far more.
 MOVED = 0.002
+
+
+def next_time(hhmm, now=None):
+    """The next moment the clock reads HH:MM: after midnight if it must."""
+    now = now or datetime.datetime.now()
+    end = datetime.datetime.combine(
+        now.date(), datetime.time(*map(int, hhmm.split(":"))))
+    return end if end > now else end + datetime.timedelta(days=1)
 
 
 def moved(a, b):

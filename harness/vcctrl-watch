@@ -27,7 +27,8 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, os.pardir, "bin"))
-from vcctrl_common import vc_json, grab_camera, moved, MOVED  # noqa: E402
+from vcctrl_common import (  # noqa: E402
+    vc_json, grab_camera, moved, MOVED, next_time)
 
 
 class Watch(object):
@@ -80,10 +81,7 @@ def main(argv=None):
     ap.add_argument("--tell", default="",
                     help="bus names, comma-separated, never your own")
     a = ap.parse_args(argv)
-    end = dt.datetime.combine(dt.date.today(),
-                              dt.time(*map(int, a.until.split(":"))))
-    if end <= dt.datetime.now():
-        end += dt.timedelta(days=1)
+    end = next_time(a.until)
     w = Watch(a.still * 60, a.blind * 60, a.watts, time.time())
     last = None
     while dt.datetime.now() < end:

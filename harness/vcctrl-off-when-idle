@@ -3,6 +3,7 @@
 
     vcctrl-off-when-idle --until 14:30        look every minute, then give up
     vcctrl-off-when-idle --until 14:30 --dry-run   say it, switch nothing
+    vcctrl-off-when-idle --once --dry-run          one look
 
 Made for a timer. It never cuts power on a guess, because a cut during a
 write can damage the card. All of these must hold, in this order:
@@ -29,7 +30,8 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, os.pardir, "bin"))
-from vcctrl_common import vc, vc_json, grab_camera, moved, MOVED  # noqa: E402
+from vcctrl_common import (  # noqa: E402
+    vc, vc_json, grab_camera, moved, MOVED, next_time)
 
 HOLD = "rig.gateway2000"
 STILL_S = 20
@@ -107,15 +109,17 @@ def switch_off():
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Switch the Gateway off once idle.")
-    ap.add_argument("--until", required=True, help="HH:MM today: give up then")
+    ap.add_argument("--until", help="give up the next time it is HH:MM")
+    ap.add_argument("--once", action="store_true", help="one look, then stop")
     ap.add_argument("--hung-after", type=float, default=20, metavar="MIN")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--no-hold", action="store_true",
                     help="the caller already has rig.gateway2000")
     ap.add_argument("--tell", default="", help="bus names, comma-separated")
     a = ap.parse_args(argv)
-    end = dt.datetime.combine(dt.date.today(),
-                              dt.time(*map(int, a.until.split(":"))))
+    if bool(a.until) == a.once:
+        ap.error("give --until HH:MM or --once")
+    end = dt.datetime.now() if a.once else next_time(a.until)
     held, state, last, result = a.no_hold, {}, "", None
     while result is None:
         try:
@@ -144,7 +148,8 @@ def main(argv=None):
                 result = ((0, "switched off, 0 mW (%s)" % why) if ok else
                           (2, "SWITCH-OFF NOT CONFIRMED (%s)" % why))
         elif dt.datetime.now() >= end:
-            result = 1, "LEFT ON at %s: %s" % (a.until, last)
+            result = 1, "LEFT ON at %s: %s" % (
+                dt.datetime.now().strftime("%H:%M"), last)
         else:
             time.sleep(60)
     code, text = result

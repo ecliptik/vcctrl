@@ -17710,6 +17710,11 @@ def test_the_timed_switch_off_never_cuts_a_running_machine():
                             {"job": {"running": st["running"]}})
     o.still = lambda: st["still"]
     o.run = lambda *a: st["boot"]
+    import datetime as _dt
+    at = _dt.datetime(2026, 12, 22, 23, 45)
+    check("--until 00:30 at 23:45 is after midnight, not already over",
+          str(o.next_time("00:30", at)) == "2026-12-23 00:30:00"
+          and str(o.next_time("23:59", at)) == "2026-12-22 23:59:00")
     look = lambda now=0, seen=None: o.look(now, {} if seen is None else seen,
                                            1200)[0]
     check("DOS answers: off", look() == "off")

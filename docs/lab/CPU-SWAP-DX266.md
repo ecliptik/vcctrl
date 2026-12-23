@@ -21,7 +21,7 @@ A small crescent on the board marks pin 1, or pins 1-2, of each block [guide].
 
 | Jumper | What | OverDrive 83 | 486DX2-66 | Source |
 |---|---|---|---|---|
-| **J22** | CPU type | 5-6 | **3-4** (a write-back DX2 uses 5-6) | guide |
+| **J22** | CPU type | 5-6 | **3-4** | guide, board legend |
 | **J19** | Clock multiplier | 1-2 (2.5x) | **2-3** (2x) | guide |
 | J23 | CPU voltage | 3-5 and 4-6 (5 V) | the same | guide; that both chips are 5 V parts is believed |
 | J26, J27, J28 | 33 MHz bus | 2-3, 1-2, 1-2 | the same | guide; that both need 33 MHz is believed (2.5 x 33 = 83, 2 x 33 = 66) |
@@ -32,9 +32,14 @@ So two jumpers move, J22 and J19, and nothing else should need to.
 
 - **Never set J23 to 3.3 V** (1-3 and 2-4). On some of these boards the parts
   for it at U50 are missing [guide].
-- **J22 for this chip:** 3-4 [believed]. dinspect read CPUID family 4 model 3
-  on 2026-12-16 [log], the ordinary DX2. A chip marked `&EW` is the write-back
-  type and takes 5-6.
+- **J22 for this chip: 3-4.** That is the guide's setting for a plain DX2, and a
+  write-back DX2 should run there too, in write-through mode [believed: forum
+  posts and general knowledge], so the marking on the chip does not matter. The
+  board's own legend fits: 5-6 `P24D`, 3-4 `SX,DX`, 1-2 `SX OVRDRV` [read from
+  the owner's photo]. The CPUID (family 4 model 3, 2026-12-16) does not settle
+  it: a write-back chip in write-through mode reads the same.
+- **The owner's own jumper card** has the OverDrive at J19 1-2 and J20 2-3
+  [owner]. Both agree with the table.
 - **J19 may make no difference on a DX2**, whose multiplier is fixed inside the
   chip [believed]. Set it as the guide says all the same.
 - **What the jumpers were on 12-16 was never written down.** The machine ran
@@ -59,10 +64,10 @@ What the owner does:
 2. **Photograph the jumpers J19 to J23 and J26 to J28 first**, and how the
    OverDrive sits (its pin 1 corner).
 3. Swap the chip (the socket has a lever), move J22 and J19.
-4. **Cooling:** the OverDrive has its own fan, the DX2-66 needs the heatsink or
-   cooler it had before 12-16 [believed; which one is not recorded]. The board
-   has a 3-pin fan header, J36, pins unknown [guide], so do not plug a fan in
-   there on a guess.
+4. **Cooling:** the DX2-66 has its own heatsink and fan, labelled "66Mhz"
+   [owner's photo]. The heatsink stays on the chip. Not known: the fan's plug.
+   The board's 3-pin fan header, J36, has unknown pins [guide], so do not plug
+   the fan in there on a guess. **See the fan turn before you leave.**
 5. While the case is open: press the clock module (U60) firmly into its socket
    and check its battery sits tight. It misread once on 12-21, five days after
    the last swap [log].
@@ -139,7 +144,7 @@ either. On 2026-12-16 it was on from before 00:15 to 06:21, mostly idle at the
 prompt, and ran rounds of 30 to 90 minutes later that day, with no hang [log].
 Conditions:
 
-- the owner has seen the cooler fitted: there is no temperature reading here;
+- the owner has seen the fan turn: there is no temperature reading here;
 - the known-answer run passed;
 - an agent is on call who can work the plug, with the usual rule: one power
   cycle, and a second hang ends the night;
