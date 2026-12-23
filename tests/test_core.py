@@ -18262,6 +18262,124 @@ def test_cell_batch_waits_for_its_light_and_types_nothing():
     check("an unreadable light refuses", arm([None]) is None)
 
 
+def test_soundrec_saves_the_samples_and_says_what_is_missing():
+    """bin/vcctrl-soundrec against the daemon's own sender, no hardware. The
+    file has to hold the very samples, and a recording with a hole, of a dead
+    source or cut short must not pass for a whole one."""
+    print("\nsound to a file")
+    import array
+    import collections
+    import contextlib
+    import io
+    import math
+    import socket
+    import tempfile
+    import threading
+    import time as _time
+    import types
+    import wave
+    rec = _load("bin/vcctrl-soundrec", "soundrec_t")
+    vcweb = _load("daemon/vcweb.py", "vcweb_soundrec")
+    CHUNK = 3840
+
+    def tone(i, amp=8000):
+        a = array.array("h")
+        for k in range(CHUNK // 4):
+            v = int(amp * math.sin(2 * math.pi * 440 * (i * 960 + k) / 48000))
+            a.extend((v, -v))
+        return a.tobytes()
+
+    def serve(feed):
+        """A socket whose far end is the real serve_ws_audio."""
+        aud = types.SimpleNamespace(lock=threading.Lock(), seq=0,
+                                    ring=collections.deque(maxlen=1000))
+        web = types.SimpleNamespace(audio=lambda: aud, lock=threading.Lock(),
+                                    listeners=0, _log_ws=lambda *a, **k: None)
+        srv = socket.create_server(("127.0.0.1", 0))
+
+        def push(pcm):
+            with aud.lock:
+                aud.seq += 1
+                aud.ring.append((_time.time(), aud.seq, pcm))
+
+        def run():
+            c, _a = srv.accept()
+            req = b""
+            while b"\r\n\r\n" not in req:
+                req += c.recv(4096)
+            key = req.split(b"Sec-WebSocket-Key: ")[1].split(b"\r\n")[0]
+            ok = rec.base64.b64encode(rec.hashlib.sha1(
+                key + rec.ACCEPT).digest())
+            c.sendall(b"HTTP/1.1 101 Switching Protocols\r\n"
+                      b"Sec-WebSocket-Accept: " + ok + b"\r\n\r\n")
+            t = threading.Thread(target=vcweb.WebCapability.serve_ws_audio,
+                                 args=(web, c), daemon=True)
+            t.start()
+            while not web.listeners:
+                _time.sleep(0.001)
+            _time.sleep(0.05)
+            feed(push)
+            _time.sleep(0.1)
+            try:
+                c.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+        threading.Thread(target=run, daemon=True).start()
+        return "http://127.0.0.1:%d" % srv.getsockname()[1]
+
+    def take(feed, **kw):
+        with tempfile.TemporaryDirectory() as t:
+            out = os.path.join(t, "a.wav")
+            s = rec.Stream(serve(feed))
+            with contextlib.redirect_stdout(io.StringIO()):
+                r = rec.record(s, out, **kw)
+            s.close()
+            left = sorted(os.listdir(t))
+            if r is None:
+                return None, None, left
+            with wave.open(out) as w:
+                return r, (w.getparams()[:3], w.readframes(10 ** 9)), left
+
+    def paced(make, n=30, hole=None):
+        def feed(push):
+            t0 = _time.time()
+            for i in range(n):
+                _time.sleep(max(0, t0 + i * 0.02 - _time.time()))
+                if not (hole and hole[0] <= i < hole[1]):
+                    push(make(i))
+        return feed
+
+    r, (fmt, pcm), left = take(paced(tone), seconds=0.5)
+    want = b"".join(tone(i) for i in range(25))
+    check("the file holds the source's own samples", pcm == want,
+          (len(pcm), len(want)))
+    check("stereo, 16 bit, 48 kHz", fmt == (2, 2, 48000), fmt)
+    check("a whole recording has no problems", r["problems"] == [], r)
+    check("the level is the tone's, about -15 dB mean, -12 peak",
+          abs(r["mean_db"] + 15.3) < 0.3 and abs(r["peak_db"] + 12.2) < 0.3, r)
+    check("only the finished file and its report are left",
+          left == ["a.wav", "a.wav.json"], left)
+    r, _f, _l = take(paced(tone, n=50, hole=(10, 40)), seconds=0.4)
+    check("a hole in the sound is said", any("missing" in p
+                                             for p in r["problems"]), r)
+    r, _f, _l = take(paced(lambda i: bytes(CHUNK)), seconds=0.4)
+    check("all zeros is a dead source", any("zero" in p
+                                            for p in r["problems"]), r)
+    r, _f, _l = take(paced(lambda i: b"\xff\x7f" * (CHUNK // 2)), seconds=0.4)
+    check("samples at the limit are clipping", any("clipped" in p
+                                                   for p in r["problems"]), r)
+    r, _f, _l = take(paced(tone, n=10), seconds=5)
+    check("a stream that ends early is said", "ended early" in
+          r["problems"][0] and 0.1 < r["seconds"] <= 0.2, r)
+    r, (_fmt, pcm), _l = take(paced(
+        lambda i: bytes(CHUNK) if i < 10 else tone(i)), seconds=0.2, wait=5)
+    check("--wait begins at the first sound",
+          pcm == b"".join(tone(i) for i in range(10, 20)), r)
+    r, _f, left = take(paced(lambda i: bytes(CHUNK)), seconds=1, wait=0.2)
+    check("--wait with no sound writes nothing", r is None and left == [],
+          (r, left))
+
+
 def test_demo_checks_its_list_and_stops_at_the_first_wrong_thing():
     """harness/vcctrl-demo (lab, 2026-12-23): somebody only watches, so the
     list is refused before, and a stopped demo sends no more keys."""

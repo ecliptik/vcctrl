@@ -74,6 +74,9 @@ rig. A vcctrld deploy and any power action go through their own gates.
    in HDMI; if the stick enumerates a UAC device, `arecord -l` names the new
    card for `capabilities.audio.settings.device`. If not, audio stays off
    and that is a finding, not a fault.
+   Then record it: `bin/vcctrl-soundrec test.wav --seconds 30` with a game's
+   music playing, exit 0, and somebody listens to the file. That is the first
+   test of the tool on a real source (OPEN-FAULTS sec. 19).
 3. **Config** (the deployed `vcctrl.yaml`, not this repo's tracked files):
 
    ```yaml

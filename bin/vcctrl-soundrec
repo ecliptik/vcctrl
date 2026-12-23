@@ -1,0 +1,275 @@
+#!/usr/bin/env python3
+"""Save the target's sound to a WAV file.
+
+    vcctrl-soundrec OUT.wav --seconds 60       from now, for a minute
+    vcctrl-soundrec OUT.wav                    until Ctrl-C
+    vcctrl-soundrec OUT.wav --seconds 60 --wait 30
+                                               start at the first sound, wait
+                                               up to 30 s for it
+
+It listens where the browser page listens: the daemon's audio socket carries
+the capture device's own samples (S16, stereo, 48 kHz), unaltered. So this
+sends the target nothing, opens no device, and needs nothing on the daemon's
+side. Start it BEFORE the sound; what was played earlier is not in it.
+
+A FILE THAT LOOKS LIKE A RECORDING AND IS NOT ONE IS THE THING TO AVOID.
+Afterwards it says, and writes to OUT.wav.json:
+
+  - how long it recorded against the clock. The daemon skips ahead when a
+    listener falls behind, without saying so; the missing time shows here.
+  - the longest wait between two pieces of sound
+  - mean and peak level, and how many samples sit at the limit (clipping)
+  - exact silence: an unplugged or powered-off source reads all zeros
+
+Exit: 0 a whole recording with a signal, 1 saved but with gaps, silent or
+clipped, 2 nothing could be recorded (no file is written).
+"""
+
+import argparse
+import array
+import base64
+import hashlib
+import json
+import math
+import os
+import signal
+import socket
+import ssl
+import sys
+import time
+import urllib.parse
+import wave
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+
+RATE, CHANNELS, WIDTH = 48000, 2, 2
+BYTES_S = RATE * CHANNELS * WIDTH
+FIRST_S = 5.0           # an open socket that stays quiet this long: no source
+LOST_S = 0.25           # recorded less than the clock by this: sound is missing
+SILENT_DB = -80.0       # the live input's own floor is about -65 (FINDINGS)
+CLIP_SHARE = 1e-4
+ACCEPT = b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+
+
+class Stream(object):
+    """Just enough of a WebSocket client to listen. Yields binary payloads."""
+
+    def __init__(self, web, timeout=FIRST_S):
+        u = urllib.parse.urlsplit(web)
+        tls = u.scheme == "https"
+        host, port = u.hostname, u.port or (443 if tls else 80)
+        self.sock = socket.create_connection((host, port), timeout=timeout)
+        if tls:
+            self.sock = ssl.create_default_context().wrap_socket(
+                self.sock, server_hostname=host)
+        key = base64.b64encode(os.urandom(16))
+        self.sock.sendall((
+            "GET %s/wsaudio HTTP/1.1\r\nHost: %s\r\nUpgrade: websocket\r\n"
+            "Connection: Upgrade\r\nSec-WebSocket-Key: %s\r\n"
+            "Sec-WebSocket-Version: 13\r\nUser-Agent: vcctrl-soundrec\r\n\r\n"
+            % (u.path.rstrip("/"), u.netloc, key.decode())).encode())
+        self.buf = b""
+        while b"\r\n\r\n" not in self.buf:
+            self._more()
+        head, self.buf = self.buf.split(b"\r\n\r\n", 1)
+        want = base64.b64encode(hashlib.sha1(key + ACCEPT).digest())
+        if b" 101 " not in head.split(b"\r\n")[0] + b" " or want not in head:
+            raise OSError("no audio socket there: %s" %
+                          head.split(b"\r\n")[0].decode("latin1"))
+
+    def _more(self):
+        data = self.sock.recv(65536)
+        if not data:
+            raise EOFError("the daemon closed the audio socket")
+        self.buf += data
+
+    def _take(self, n):
+        while len(self.buf) < n:
+            self._more()
+        out, self.buf = self.buf[:n], self.buf[n:]
+        return out
+
+    def read(self):
+        """The next piece of sound; blocks up to the timeout."""
+        while True:
+            # Nothing is taken off the buffer before the frame is whole, so
+            # a timeout in the middle of one loses nothing.
+            while len(self.buf) < 2:
+                self._more()
+            n, at = self.buf[1] & 0x7F, 2
+            if n >= 126:
+                size = 2 if n == 126 else 8
+                while len(self.buf) < 2 + size:
+                    self._more()
+                n = int.from_bytes(self.buf[2:2 + size], "big")
+                at = 2 + size
+            while len(self.buf) < at + n:
+                self._more()
+            op = self.buf[0] & 0x0F
+            payload = self._take(at + n)[at:]
+            if op == 8:
+                raise EOFError("the daemon closed the audio socket")
+            if op == 2:
+                return payload
+
+    def close(self):
+        try:
+            self.sock.close()
+        except OSError:
+            pass
+
+
+class Meter(object):
+    """Level and gaps, counted as the sound comes in."""
+
+    def __init__(self):
+        self.n = self.sq = self.peak = self.clipped = 0
+        self.t0 = self.last = None
+        self.longest = 0.0
+
+    def add(self, pcm, now):
+        a = array.array("h")
+        a.frombytes(pcm)
+        if sys.byteorder == "big":
+            a.byteswap()
+        if self.t0 is None:
+            self.t0 = now - len(pcm) / float(BYTES_S)
+        else:
+            self.longest = max(self.longest, now - self.last)
+        self.last = now
+        self.n += len(a)
+        self.sq += sum(x * x for x in a)
+        hi = max(max(a), -min(a)) if a else 0
+        self.peak = max(self.peak, hi)
+        if hi >= 32767:
+            self.clipped += sum(1 for x in a if x >= 32767 or x <= -32767)
+
+    def report(self):
+        def db(v):
+            return round(20 * math.log10(v / 32768.0), 1) if v else None
+        got = self.n / float(RATE * CHANNELS)
+        clock = self.last - self.t0
+        mean = db(math.sqrt(self.sq / float(self.n))) if self.n else None
+        r = {"seconds": round(got, 3), "clock_s": round(clock, 3),
+             "missing_s": round(max(0.0, clock - got), 3),
+             "longest_wait_s": round(self.longest, 3),
+             "mean_db": mean, "peak_db": db(self.peak),
+             "clipped_samples": self.clipped}
+        bad = []
+        if r["missing_s"] > LOST_S:
+            bad.append("%.2f s of sound are missing" % r["missing_s"])
+        if not self.peak:
+            bad.append("every sample is zero: the source is off or unplugged")
+        elif mean < SILENT_DB:
+            bad.append("silent: the level is under the input's own noise")
+        if self.clipped > self.n * CLIP_SHARE:
+            bad.append("clipped: %d samples at the limit" % self.clipped)
+        r["problems"] = bad
+        return r
+
+
+def loud(pcm, db=-50.0):
+    a = array.array("h")
+    a.frombytes(pcm)
+    return bool(a) and max(max(a), -min(a)) > 32768 * 10 ** (db / 20.0)
+
+
+def record(stream, out, seconds=None, wait=None, clock=time.time):
+    """Write to `out` (a path). The report, or None when nothing came."""
+    meter, part, w = Meter(), out + ".part", None
+    started = clock()
+    why = None
+    try:
+        while True:
+            try:
+                pcm = stream.read()
+            except socket.timeout:
+                why = "the daemon sent no sound for %g s; `vcctrl audio " \
+                      "state` says why" % FIRST_S
+                break
+            except (EOFError, OSError) as exc:
+                why = str(exc) or type(exc).__name__
+                break
+            if w is None:
+                if wait is not None and not loud(pcm):
+                    if clock() - started > wait:
+                        why = "no sound within %g s" % wait
+                        break
+                    continue
+                w = wave.open(part, "wb")
+                w.setnchannels(CHANNELS)
+                w.setsampwidth(WIDTH)
+                w.setframerate(RATE)
+            if seconds is not None:
+                left = int(seconds * RATE) * CHANNELS * WIDTH \
+                    - meter.n * WIDTH
+                pcm = pcm[:left]
+            w.writeframes(pcm)
+            meter.add(pcm, clock())
+            if seconds is not None and meter.n * WIDTH >= int(
+                    seconds * RATE) * CHANNELS * WIDTH:
+                break
+    except KeyboardInterrupt:
+        pass
+    finally:
+        if w is not None:
+            w.close()
+    if w is None:
+        print("NOTHING RECORDED: %s" % (why or "stopped before any sound"))
+        return None
+    r = meter.report()
+    if why:
+        r["problems"].insert(0, "ended early: " + why)
+    os.replace(part, out)       # the name appears only on a finished file
+    with open(out + ".json", "w") as f:
+        json.dump(r, f, indent=1)
+        f.write("\n")
+    return r
+
+
+def _stop(*_):
+    raise KeyboardInterrupt
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description="Save the target's sound to a "
+                                             "WAV file.")
+    ap.add_argument("out")
+    ap.add_argument("--seconds", type=float)
+    ap.add_argument("--wait", type=float, metavar="S",
+                    help="begin at the first sound, give up after S")
+    ap.add_argument("--web", help="the KVM's address (default: control.web)")
+    a = ap.parse_args(argv)
+    if a.seconds is not None and a.seconds <= 0:
+        ap.error("--seconds has to be more than 0")
+    if os.path.exists(a.out):
+        print("REFUSED: %s exists" % a.out)
+        return 2
+    web = a.web
+    if not web:
+        from vcctrl_common import VCCTRL_WEB as web
+    if not web:
+        print("REFUSED: no address. Set control.web or pass --web")
+        return 2
+    signal.signal(signal.SIGTERM, _stop)
+    try:
+        s = Stream(web)
+    except (OSError, EOFError) as exc:
+        print("NOTHING RECORDED: %s" % exc)
+        return 2
+    try:
+        r = record(s, a.out, a.seconds, a.wait)
+    finally:
+        s.close()
+    if r is None:
+        return 2
+    print("%s: %.1f s, mean %s dB, peak %s dB" % (
+        a.out, r["seconds"], r["mean_db"], r["peak_db"]))
+    for p in r["problems"]:
+        print("  PROBLEM: " + p)
+    return 1 if r["problems"] else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

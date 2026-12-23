@@ -1723,7 +1723,25 @@ the obvious fix, gated the same way other consequential MCP actions are
 implemented, since it's a new capability decision, not a bug fix, and
 wants the operator's sign-off on exposing a force-break primitive over MCP.
 
-## 19. No raw audio ever leaves the daemon — OPEN, WORKAROUND NONE
+## 19. No raw audio ever leaves the daemon — ANSWERED 2026-12-23, not yet heard on the real input
+
+**`bin/vcctrl-soundrec OUT.wav --seconds 60` saves the target's sound.** The heading was
+wrong when it was written: the browser page plays raw samples, so they do leave, on
+`/wsaudio`, unaltered and for as long as somebody listens. The tool is one more
+listener. Nothing changes in the daemon, and the 21 s ring is no limit.
+
+It says when the file is not what it looks like: sound missing against the clock (the
+daemon skips ahead for a slow listener without a word), exact silence, clipping, a
+stream that ended early. Exit 1 then, and the same in `OUT.wav.json`.
+
+What is tested: the daemon's own sender with a known 440 Hz tone, sample for sample.
+What is not: a real source. The capture stick is dead since 2026-12-16; the test belongs
+to CAPTURE-SWAP.md, the day the LINDY 38284 is in. Start it before the sound: unlike
+`vcctrl_record` it has no memory of what was played earlier. `vcctrl_record` itself still
+makes a video without sound.
+
+The original entry:
+
 
 Measured 2026-08-26, during a peer session's real-hardware audio check on a
 DOS port: `vcctrl_record` was assumed to capture audio alongside video
