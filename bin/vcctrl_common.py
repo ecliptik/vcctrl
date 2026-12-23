@@ -250,6 +250,21 @@ def vc_json(*args):
     return json.loads(out) if out else {}
 
 
+def transfer_running():
+    """Is a file transfer under way? Raises when the daemon did not say.
+
+    file-status exits 1 when the LAST job failed, with a whole answer on stdout
+    (2026-12-22). Taking that for "could not ask" would leave the timed
+    switch-off waiting all night after one bad fetch."""
+    out = vc("file-status", check=False)
+    try:
+        reply = json.loads(out)
+        job = reply["job"]
+    except (ValueError, KeyError, TypeError):
+        raise RuntimeError("file-status gave no answer: %r" % out[:80])
+    return bool((job or {}).get("running"))
+
+
 def leds():
     """The LED object: {"available": bool, "why": ..., + values when available}.
 

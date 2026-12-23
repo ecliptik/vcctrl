@@ -26,7 +26,8 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, os.pardir, "bin"))
 from vcctrl_common import (  # noqa: E402
-    vc, vc_json, stable_led, select_boot_profile, wait_for_prompt, set_lock_owner)
+    vc, vc_json, stable_led, select_boot_profile, wait_for_prompt, set_lock_owner,
+    transfer_running)
 
 # The order of the menu in the g2k repo's CONFIG.SYS. A machine of its own
 # menu can pass NAME=DIGIT.
@@ -102,11 +103,11 @@ def main(argv=None):
     # A transfer types too, and does not take the lock. Asked during one, this
     # got its SET typed onto the end of a file name (2026-12-22).
     try:
-        job = vc_json("file-status").get("job") or {}
+        moving = transfer_running()
     except Exception as exc:                    # noqa: BLE001
         print("REFUSED: could not ask about transfers (%s)" % exc)
         return 2
-    if job.get("running"):
+    if moving:
         print("REFUSED: a transfer is running")
         return 2
     try:

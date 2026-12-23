@@ -5836,7 +5836,13 @@ def test_leds_flat_shape_survives_for_the_harness():
 
     c = vcctrld.LedsCapability(Devs())
     c.support = lambda: (True, None)
-    out = c._leds({})
+    # Proven by hand: this used to pass only because an earlier test had done it.
+    L = vcctrld.LedsCapability
+    saved, L._proven_epoch = L._proven_epoch, vcctrld.TARGET.state()[0]
+    try:
+        out = c._leds({})
+    finally:
+        L._proven_epoch = saved
     check("_leds still returns an 'leds' key", "leds" in out, out)
     leds = out["leds"]
     check("values remain reachable as leds['capslock']",
@@ -17585,9 +17591,8 @@ def test_vcctrl_boot_only_believes_dos_about_the_profile():
     slept = []
     b.time = type("T", (), {"sleep": staticmethod(slept.append),
                             "time": staticmethod(lambda: 1000.0)})
-    b.vc_json = lambda *a: ({"job": {"running": st.get("job", False)}}
-                            if a[0] == "file-status"
-                            else {"events": st.get("log", [])})
+    b.vc_json = lambda *a: {"events": st.get("log", [])}
+    b.transfer_running = lambda: st.get("job", False)
     b.stable_led = lambda n: st["num"]
     b.wait_for_prompt = lambda t: 1.0
     b.select_boot_profile = boot
@@ -17706,8 +17711,29 @@ def test_the_timed_switch_off_never_cuts_a_running_machine():
     o = _u.module_from_spec(spec)
     spec.loader.exec_module(o)
     st = {"owner": None, "running": False, "still": True, "boot": (0, "")}
-    o.vc_json = lambda *a: ({"owner": st["owner"]} if a[0] == "lock" else
-                            {"job": {"running": st["running"]}})
+    import vcctrl_common as _c
+    real, _c.vc = _c.vc, lambda *a, check=True: said[0]
+    try:
+        said = ['{"ok": false, "job": {"running": false, "ok": false}}']
+        check("a FAILED last transfer is an answer: nothing is running",
+              _c.transfer_running() is False)
+        said[0] = '{"ok": true, "job": {"running": true}}'
+        check("a running one is running", _c.transfer_running() is True)
+        said[0] = '{"ok": true, "job": null}'
+        check("no transfer yet: not running", _c.transfer_running() is False)
+        for bad in ("", '{"ok": false, "error": "no daemon"}'):
+            said[0] = bad
+            try:
+                _c.transfer_running()
+                got = "answered"
+            except RuntimeError:
+                got = "raised"
+            check("no answer is not 'nothing is running': %r" % bad[:12],
+                  got == "raised")
+    finally:
+        _c.vc = real
+    o.vc_json = lambda *a: {"owner": st["owner"]}
+    o.transfer_running = lambda: st["running"]
     o.still = lambda: st["still"]
     o.run = lambda *a: st["boot"]
     import datetime as _dt

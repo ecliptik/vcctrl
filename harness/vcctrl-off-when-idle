@@ -31,7 +31,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, os.pardir, "bin"))
 from vcctrl_common import (  # noqa: E402
-    vc, vc_json, grab_camera, moved, MOVED, next_time)
+    vc, vc_json, grab_camera, moved, MOVED, next_time, transfer_running)
 
 HOLD = "rig.gateway2000"
 STILL_S = 20
@@ -63,7 +63,7 @@ def busy():
     """Why power must not be cut now, or None. Reads only."""
     if vc_json("lock", "status").get("owner"):
         return "somebody has the keyboard"
-    if (vc_json("file-status").get("job") or {}).get("running"):
+    if transfer_running():
         return "a transfer is running"
     s = still()
     if s is None:
