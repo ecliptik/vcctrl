@@ -139,3 +139,40 @@ trap the Mach64 pin work hit from the other direction.
 Step 2 is the one that would be tempting to skip because the help text says it
 works. The help text says the options exist; it does not say what happens when
 a PnP Vibra and a relocated PicoGUS share a bus.
+
+# The Sound Blaster 16 CT2940 evening (proposed for 2026-12-30)
+
+**It is the card the `VIBRA` profile was made for.** The g2k README calls it "Vibra16S
+(CT2490)"; the card in the owner's photo (2026-12-22) is printed CT2940 and carries a
+CT2502, a chip of the ViBRA16 family, with a CT1978 for FM music. "CT2490" looks like
+two swapped digits [inferred: nobody has seen a second card].
+
+| Question | Answer |
+|---|---|
+| Does the PicoGUS come out? | No. It is jumpered IRQ 7 / DMA 3, the CT2940 takes IRQ 5 / DMA 1 and 5. Both were in the machine in August. `VIBRA` puts the PicoGUS in USB mode, where it makes no sound |
+| Slot | The free ISA slot it had before. No jumpers: the card is Plug and Play |
+| Boot profile | `VIBRA` (menu item 4), nothing to change in it |
+| BLASTER | `A220 I5 D1 H5 T6 P330`, set by the profile; `UNISOUND /V80` then sets the card up from it |
+| DreamBlaster | Only for WaveBlaster music. It then moves to the 26-pin header on the CT2940. For FM and Organya leave it on the PicoGUS |
+
+1. Mach64 first: it is back in and its known-answer run has passed. One change at a time.
+2. Off, 0 mW, cord out. The owner puts the CT2940 in and moves the speaker cable to its
+   line output (the PicoGUS plays nothing in this profile). DreamBlaster: owner's choice.
+3. Power on and watch POST. **A stop at "Intel Plug and Play Extensions"** means the
+   BIOS setting "Plug & Play O/S" is not Yes. Off, card out, tell lab. Nobody enters the
+   setup without the owner.
+4. `vcctrl-boot VIBRA`. UNISOUND must name the card and `A220 I5 D1 H5`; a camera picture
+   of that screen is the record.
+5. `DEMOCARD ... /PROBE` says `SB16: SB16, DSP 4.xx AT 220 (VIBRA)`. The PicoGUS answers
+   with DSP 2.01, so this tells the two apart.
+6. With the DreamBlaster on the CT2940: `C:\PICOGUS\PGUSINIT /mpuport 0` first. Whether
+   the PicoGUS still answers at 330 in USB mode is not known, and two cards at one port
+   garble each other. No sound from it: `C:\SB16\MIXERSET`, the MIDI/Line channel, once.
+7. Listening is the owner's part until the LINDY is in. FM music will not sound the
+   same as on the PicoGUS: the CT1978 is Creative's own FM, not a Yamaha OPL3.
+
+Back: off, 0 mW, cord out, CT2940 out, speaker cable and DreamBlaster back to the
+PicoGUS, `PGSB`. **While the CT2940 is in, `PGADLIB` is no test of the PicoGUS**: both
+answer at 388 (see above).
+
+About an hour with listening [lab's estimate].

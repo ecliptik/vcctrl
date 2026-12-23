@@ -134,7 +134,7 @@ an unknown refresh is exactly the case that returned flat black for text mode
 03h. If capture does not lock, that mode can only be investigated with a human
 watching the monitor -- worth knowing before planning a session around it.
 
-**Cirrus (onboard)** -- never brought up under capture. Additional unknown: how
+**Cirrus (onboard)** -- brought up 2026-08-31, step list below. *Before that:* never brought up under capture. Additional unknown: how
 it is enabled. Fitting a PCI card usually disables onboard video via BIOS or a
 jumper, so reaching the Cirrus may require removing the PCI card entirely
 rather than just selecting it. That is a different physical operation from a
@@ -274,6 +274,56 @@ camera too. The files are the same but **the mode list a game log shows is the
 proof**, as always (FINDINGS sec. 23).
 
 About 45 minutes for both directions without any benchmark [estimate].
+
+### S3 out, onboard Cirrus on: step list (proposed for 2026-12-29, about 20:00)
+
+The Cirrus is soldered to the board, 1 MB. It was brought up on 2026-08-31 by taking
+the ViRGE out, and nothing else is on record: no jumper, no BIOS setting. **If it
+needs one, we stop and put a card back; nobody enters the BIOS setup.**
+
+Before the power goes off, in DOS with the S3 still in:
+
+1. `COPY C:\UNIVBE\UVCONFIG.DAT C:\UNIVBE\UVCONFIG.S3`, compared with `FC /B`. The
+   `.M64` pair from before the S3 went in has to be there too: `DIR C:\UNIVBE\*.M64`
+   shows two files.
+2. `REN C:\UNIVBE\UNIVBE.DRV UNIVBE.S3`. The Cirrus then starts for the first time
+   without the S3's driver. That was the state on 2026-08-31, and it came up.
+3. Power off, 0 mW, power cord out.
+
+The owner:
+
+4. S3 out, the slot stays empty. The monitor cable goes to the board's own VGA socket,
+   on the back beside the other board connectors, not on a card.
+5. Cord in. Wait for our word before anybody presses a key.
+
+Then the agent, watching through the room camera:
+
+6. Power on. POST and `C:\>` must show on the monitor. `UNIVBE` may complain that it
+   has no driver; that is expected.
+7. Is it the Cirrus? A dinspect scan: `Cirrus Logic`, 1 MB. Faster, if the demo files
+   are on the disk: `C:\DEMO\DEMOCARD C:\DEMO\DEMO.DAT id /PROBE` prints one line per
+   part, `CIRRUS: ...`. Both ask PCI, not UniVBE.
+8. UVCONFIG, steps 4 to 6 of the section above (`MODE03`, look, `UVCONFIG.EXE`, look,
+   `MODE12`, Ctrl-Alt-Del). In August it asked nothing. It should name `Cirrus Logic
+   CL-GD5434 PCI with 1 MB`; that is this chip, UniVBE calls the 5430 so.
+9. Scan again, then the known-answer run, then the night's batch. 1 MB is half the
+   Mach64's memory: a game that wants 640x480 with several pages may pick another mode,
+   and its log says which.
+
+**If the screen stays dark**, in this order:
+
+- The monitor cable: it must be on the board's socket. This is the likeliest mistake.
+- Is the machine alive? The plug draws about 30 W and `vcctrl-boot --check PGSB` says
+  `PGSB is running`: then only the picture is missing. Nothing is broken; look at the
+  cable again, then at the monitor's own input.
+- No answer either: one power cycle. Still dark: off, 0 mW, cord out, put the **Mach64**
+  back, and `COPY` its two `.M64` files over `UNIVBE.DRV` and `UVCONFIG.DAT`. The night
+  then runs on the Mach64. Tell lab.
+
+Back to the Mach64 on 12-30: off, cord out, card in, cable to the card, power on, copy
+the two `.M64` files back, restart, scan (`ATI Mach64 CT (264CT)`, 2 MB).
+
+About 30 minutes without the runs [estimate].
 
 ### Card swaps are the expensive step; CPU swaps are not -- OPERATOR DECISION 2026-09-03
 

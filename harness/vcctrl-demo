@@ -33,6 +33,10 @@ batch runs; its end is CELLDONE.COM's light. If that does not come in time, or
 a restart cannot be proven, the demo stops there: no more keys, exit 1, and
 --tell sends a message. The machine is left as it is for somebody to look at.
 
+TO STOP IT FROM OUTSIDE: Ctrl-C (or kill) this runner, which lets the keyboard
+go, then `vcctrl-boot PGSB` if DOS is at its prompt, else `vcctrl combo ctrl alt
+delete`. A game that has taken the keyboard ignores that; then `vcctrl power off`.
+
 Every card, skip and end is a line in C:\\XFER\\OUT\\DEMO.LOG on the target.
 
 Exit: 0 played to the end (a skipped scene is in the log), 1 stopped, 2 refused.
@@ -43,6 +47,7 @@ import csv
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import textwrap
@@ -324,6 +329,25 @@ def play_part(n, part, cell):
     }.get(how, "part %d: could not tell how it ended" % n)
 
 
+def play(plan, cell):
+    """All parts in order. None, or what stopped it."""
+    for n, part in enumerate(plan["parts"], 1):
+        # The first part may find its profile already running.
+        if n > 1 or boot.main(["--check", part["profile"]]) != 0:
+            if boot.main([part["profile"]]) != 0:
+                return "the restart into %s for part %d is not proven" % (
+                    part["profile"], n)
+        wrong = play_part(n, part, cell)
+        if wrong:
+            return wrong
+        print("  part %d is over" % n, flush=True)
+    return None
+
+
+def _stop(*_):
+    raise KeyboardInterrupt
+
+
 def run(outdir, tell):
     try:
         with open(os.path.join(outdir, "plan.json")) as f:
@@ -333,18 +357,14 @@ def run(outdir, tell):
         return 2
     show(plan)
     cell = _script("vcctrl-cell")
-    wrong = None
-    for n, part in enumerate(plan["parts"], 1):
-        # The first part may find its profile already running.
-        if n > 1 or boot.main(["--check", part["profile"]]) != 0:
-            if boot.main([part["profile"]]) != 0:
-                wrong = "the restart into %s for part %d is not proven" % (
-                    part["profile"], n)
-                break
-        wrong = play_part(n, part, cell)
-        if wrong:
-            break
-        print("  part %d is over" % n, flush=True)
+    # A plain kill has to go through play_part's `finally` too, or the
+    # keyboard stays locked by a runner that is gone.
+    signal.signal(signal.SIGTERM, _stop)
+    try:
+        wrong = play(plan, cell)
+    except KeyboardInterrupt:
+        wrong = "by hand. The scene on the screen runs on until the machine " \
+                "is restarted"
     if not wrong:
         print("played to the end. Log: vcctrl get-file DEMO.LOG --return")
         return 0

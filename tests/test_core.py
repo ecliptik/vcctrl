@@ -18344,7 +18344,10 @@ def test_demo_checks_its_list_and_stops_at_the_first_wrong_thing():
             @staticmethod
             def batch_wait(secs, armed):
                 did.append("wait")
-                return ends.pop(0)
+                how = ends.pop(0)
+                if how == "killed":
+                    raise KeyboardInterrupt
+                return how
 
         def bootmain(argv):
             if argv[0] == "--check":
@@ -18353,13 +18356,16 @@ def test_demo_checks_its_list_and_stops_at_the_first_wrong_thing():
             return boots
         demo._script = lambda name: Cell
         demo.boot = type("B", (), {"main": staticmethod(bootmain)})
-        demo.vc = lambda *a, **k: did.append(a[1].strip()) \
-            if a[0] == "type" else ""
+        demo.vc = lambda *a, **k: did.append(
+            a[1].strip() if a[0] == "type" else "let go") \
+            if a[0] == "type" or "release" in a else ""
         demo.set_lock_owner = lambda n: None
         demo.wait_for_prompt = lambda t: 0.0
         demo.grab_camera = lambda tag: tag
         demo.moved = lambda a, b: share
         demo.time = type("T", (), {"sleep": staticmethod(lambda s: None)})
+        demo.signal = type("G", (), {"signal": staticmethod(lambda *a: None),
+                                     "SIGTERM": 15})
         with tempfile.TemporaryDirectory() as t, \
                 contextlib.redirect_stdout(io.StringIO()) as said:
             with open(os.path.join(t, "plan.json"), "w") as f:
@@ -18369,20 +18375,22 @@ def test_demo_checks_its_list_and_stops_at_the_first_wrong_thing():
     p1, p2 = "C:\\DEMO\\PART1.BAT", "C:\\DEMO\\PART2.BAT"
     r = play()
     check("both parts play, with a restart between only",
-          r[:2] == (0, [p1, "wait", "boot PGGUS", p2, "wait"]), r)
+          r[:2] == (0, [p1, "wait", "let go", "boot PGGUS",
+                        p2, "wait", "let go"]), r)
     r = play(running="NOEMM")
     check("a wrong profile at the start is restarted first",
           r[0] == 0 and r[1][0] == "boot PGSB", r)
-    for how in ("timeout", "restarted", "unknown"):
+    for how in ("timeout", "restarted", "unknown", "killed"):
         r = play(ends=(how,))
         check("%s: stopped, nothing more typed" % how,
-              r[:2] == (1, [p1, "wait"]) and "STOPPED" in r[2], r)
+              r[:2] == (1, [p1, "wait", "let go"]) and "STOPPED" in r[2],
+              r)
     r = play(boots=2)
     check("an unproven restart stops it",
-          r[:2] == (1, [p1, "wait", "boot PGGUS"]), r)
+          r[:2] == (1, [p1, "wait", "let go", "boot PGGUS"]), r)
     r = play(share=0.004)
     check("a first card that never came up stops it at once",
-          r[:2] == (1, [p1]), r)
+          r[:2] == (1, [p1, "let go"]), r)
     r = play(share=None)
     check("no camera picture is not a reason to stop", r[0] == 0, r)
 
