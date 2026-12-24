@@ -19,6 +19,10 @@ never touch each other. **Never open the brick.**
 | red and black | 4.75 to 5.25 V | below 4.75 V |
 | yellow and black | 11.4 to 12.6 V | below 11.4 V |
 
+**First suspect, a guess: a loose clamp.** It would explain everything seen: comes
+and goes, a silent chip, a stop under load, the hang in the game. A meter may miss
+it, so the clamps are checked in any case (point 3), the black wires too.
+
 **The board's wires go through lever clamps** (WAGO 221, owner's photo): the red,
 black, yellow and blue wires between the supply and the board's power plug. A
 drive plug probably sits before them, so it can read right while the board gets too
@@ -29,12 +33,13 @@ the drive plug's black. Not the red wire at the other end: 12 V is beside it.
 1. Machine at `C:\>`: read them for a minute. Does the number move?
 2. During a start: watch red and black from power-on until `C:\>`, above all
    when the memory count ends. If the meter has MIN, use it.
-3. **Too low, or it dips, or the board's plug is more than 0.1 V below the drive
-   plug:** the supply, its plugs or a clamp. Power cord out. Every clamp's lever
-   flat down, no wire slips when pulled gently. Then press
-   home: the brick's round plug, everything on the PicoRC and the ATX4VC, and the
-   power plugs on the board.
-   Measure again. Still low: another 12 V brick first.
+3. **Always, power cord out:** every clamp's lever flat down, no wire slips when
+   pulled gently, no thin or broken strands, no brown or soft plastic. Loose: lever
+   up, wire in to the stop, lever down, no bare copper outside, pull again. Then
+   press home: the brick's round plug, everything on the PicoRC and the ATX4VC, and
+   the power plugs on the board. **Something was loose: stop here**, measure and
+   count again before the chip is touched. All tight and still too low, or more than
+   0.1 V lower at the board's plug: another 12 V brick first.
 4. **Good:** a meter is too slow for short dips, so this lowers the suspicion and
    does not end it. Go on with step 0b.
 
