@@ -19,10 +19,19 @@ never touch each other. **Never open the brick.**
 | red and black | 4.75 to 5.25 V | below 4.75 V |
 | yellow and black | 11.4 to 12.6 V | below 11.4 V |
 
-1. Machine at `C:\>`: read both for a minute. Does the number move?
+**The board's wires go through lever clamps** (WAGO 221, owner's photo): the red,
+black, yellow and blue wires between the supply and the board's power plug. A
+drive plug probably sits before them, so it can read right while the board gets too
+little. So measure at the board's plug too: red probe into its back, at the end
+where three red wires sit side by side, the very last one; black probe stays on
+the drive plug's black. Not the red wire at the other end: 12 V is beside it.
+
+1. Machine at `C:\>`: read them for a minute. Does the number move?
 2. During a start: watch red and black from power-on until `C:\>`, above all
    when the memory count ends. If the meter has MIN, use it.
-3. **Too low, or it dips:** the supply or its plugs. Power cord out, then press
+3. **Too low, or it dips, or the board's plug is more than 0.1 V below the drive
+   plug:** the supply, its plugs or a clamp. Power cord out. Every clamp's lever
+   flat down, no wire slips when pulled gently. Then press
    home: the brick's round plug, everything on the PicoRC and the ATX4VC, and the
    power plugs on the board.
    Measure again. Still low: another 12 V brick first.
@@ -51,9 +60,12 @@ test:
 
 1. Only the owner, before the case is opened: photograph every page of BIOS
    setup, changing nothing. The recorded values are in the g2k README.
-2. **Power cord out.** Photograph how the chip sits, where its notch or dot is.
+2. **Power cord out.** U60 is in the board corner at the other end of the edge the
+   memory is on, beside the BIOS chip U46 (photo of the same model on The Retro
+   Web). Photograph how the chip sits, where its notch is.
 3. Lift it out evenly at both ends. Look at the legs (bent, dark, one beside its
-   hole) and into the socket. Back in the same way round, pressed home evenly.
+   hole) and into the socket. **Missing legs are normal:** the maker has 2, 3, 16,
+   20, 21 and 22 removed when the chip is a BQ3285. Back in the same way round, pressed home evenly.
 4. Cord in, ten starts. **Good means: ten starts, and no silent chip in any of
    their lines in `C:\XFER\OUT\RTC.LOG`** (`D=80`, `ff=0000`).
 5. Faster than ten starts: `harness/vcctrl-starts chip` reads the chip 120 times
