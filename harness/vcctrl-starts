@@ -1,0 +1,175 @@
+#!/usr/bin/env python3
+"""One cold start of the Gateway, recorded and judged. Switches the plug.
+
+    vcctrl-starts one --out DIR --n 1 [--card vcctrl]
+    vcctrl-starts off [--card vcctrl]
+
+lab's start test after the bad starts of 2026-12-23. Hold rig.gateway2000
+first. `one` refuses unless the plug is off, waits until it has read 0 mW for
+60 seconds, switches it on, and records for about two minutes: a room-camera
+picture every two seconds, the plug's watts, the keyboard lights. A start is
+GOOD when the lights changed twice and the plug reads 28 W or more. On anything
+else it switches the plug off and exits 1: no second try, somebody has to look.
+
+ONE THING IT CANNOT READ is the BIOS line. It prints which pictures to look at.
+If they say "CPU = ??? ??? MHz", that start is bad too, whatever this says:
+`vcctrl-starts off`, and stop. A dark picture alone is no fault: the monitor
+may be off.
+
+A good start leaves the machine on, at C:\\>, with the clock chip's line of this
+start on the screen and in the last picture. `off` before the next one.
+
+DIR/starts.tsv gets one line per start. --card writes one board line for each
+switching. Exit: 0 good, 1 bad and switched off, 2 refused, nothing switched.
+"""
+
+import argparse
+import os
+import subprocess
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, os.pardir, "bin"))
+from vcctrl_common import (  # noqa: E402
+    vc, vc_json, grab_camera, set_lock_owner)
+
+OFF_S = 60              # at 0 mW before the next start
+RECORD_S = 130          # the plug's reading can be a minute old: judge late
+PICTURE_S = 2
+GOOD_MW = 28000         # 29 to 30 W working, about 26 W standing in BIOS
+BIOS_S = (5, 40)        # when the BIOS text can be on the screen
+
+
+def plug():
+    """(on, milliwatts); None for what could not be read."""
+    try:
+        p = vc_json("power", "state").get("power") or {}
+    except Exception as exc:                    # noqa: BLE001
+        sys.stderr.write("plug: %s\n" % exc)
+        return None, None
+    return p.get("on"), p.get("power_mw")
+
+
+def light_changes(since):
+    """Wall-clock times of the keyboard light changes after `since`."""
+    try:
+        got = vc_json("led-changes", "50").get("changes") or []
+    except Exception as exc:                    # noqa: BLE001
+        sys.stderr.write("lights: %s\n" % exc)
+        return []
+    return sorted(e["t"] for e in got if e["t"] > since)
+
+
+def judge(lights, watts):
+    """Why this start is bad, as a list; empty for a good one."""
+    why = []
+    if len(lights) < 2:
+        why.append("%d keyboard light change(s), not two" % len(lights))
+    if watts is None:
+        why.append("no watts read")
+    elif watts < GOOD_MW:
+        why.append("%.1f W, a working machine draws 29 to 30" % (watts / 1e3))
+    return why
+
+
+def switch(want, card, reason):
+    """Switch the plug, and one line on the board for it. True if it did."""
+    vc("power", want)
+    on = plug()[0]
+    if card:
+        subprocess.run(["pm", "log", card, "rig power: retroplug %s, %s"
+                        % (want, reason)], check=False,
+                       stdout=subprocess.DEVNULL)
+    print("%s retroplug %s (%s)" % (time.strftime("%T"), want, reason))
+    return on is (want == "on")
+
+
+def off(card, reason):
+    """Off, and seen at 0 mW. False: it did not get there."""
+    switch("off", card, reason)
+    for _ in range(45):
+        on, mw = plug()
+        if on is False and mw == 0:
+            print("%s off, 0 mW" % time.strftime("%T"))
+            return True
+        time.sleep(2)
+    print("NOT CONFIRMED: the plug does not read off and 0 mW")
+    return False
+
+
+def one(out, n, card):
+    if plug() != (False, 0):
+        print("REFUSED: the plug is not off at 0 mW")
+        return 2
+    print("waiting %d s at 0 mW" % OFF_S)
+    t = time.time()
+    while time.time() - t < OFF_S:
+        time.sleep(2)
+        if plug() != (False, 0):
+            print("REFUSED: somebody switched the plug, or it can't be read")
+            return 2
+    os.makedirs(out, exist_ok=True)
+    os.environ["VCCTRL_SHOTS"] = out
+    t0 = time.time()
+    if not switch("on", card, "start test %d" % n):
+        off(card, "start test %d: the plug did not say on" % n)
+        return 1
+    seen, bios = [], []
+    while time.time() - t0 < RECORD_S:
+        at = time.time() - t0
+        shot = grab_camera("start%d-%03d" % (n, at))
+        if shot and BIOS_S[0] <= at <= BIOS_S[1]:
+            bios.append(shot)
+        seen.append((at, plug()[1]))
+        time.sleep(max(0.0, PICTURE_S - (time.time() - t0 - at)))
+    lights = [t - t0 for t in light_changes(t0)]
+    watts = seen[-1][1]
+    why = judge(lights, watts)
+    if not why:
+        # Only this start's hour: the whole file takes minutes to scroll by.
+        vc("type", 'CLS\n')
+        time.sleep(2)
+        vc("type", 'FIND /I "%s" C:\\XFER\\OUT\\RTC.LOG\n'
+           % time.strftime("dos=%Y-%m-%d %H:",
+                           time.localtime(t0 + BIOS_S[1])))
+        time.sleep(8)
+        grab_camera("start%d-clock" % n)
+    with open(os.path.join(out, "starts.tsv"), "a") as f:
+        f.write("\t".join((
+            str(n), time.strftime("%Y-%m-%d %T", time.localtime(t0)),
+            "BAD: " + "; ".join(why) if why else "good, BIOS line not read",
+            "lights " + " ".join("%.0f" % x for x in lights),
+            "watts " + " ".join("%.0f:%.1f" % (a, m / 1e3)
+                                for a, m in seen[::5] if m is not None))) + "\n")
+    print("lights changed after %s s; %s W at the end"
+          % (" and ".join("%.0f" % x for x in lights) or "no",
+             "no" if watts is None else "%.1f" % (watts / 1e3)))
+    if why:
+        print("BAD start %d: %s" % (n, "; ".join(why)))
+        off(card, "start test %d was bad" % n)
+        return 1
+    print("GOOD start %d, C:\\> after %.0f s, if the BIOS line agrees."
+          % (n, lights[1]))
+    print("LOOK for 'Pentium 80 MHz' in:\n  " + "\n  ".join(bios or ["NONE"]))
+    return 0
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("one")
+    p.add_argument("--out", required=True)
+    p.add_argument("--n", type=int, required=True)
+    p.add_argument("--card", default="")
+    p = sub.add_parser("off")
+    p.add_argument("--card", default="")
+    a = ap.parse_args(argv)
+    set_lock_owner("vcctrl-starts")
+    if a.cmd == "off":
+        return 0 if off(a.card, "between start tests") else 1
+    return one(a.out, a.n, a.card)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

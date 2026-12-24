@@ -18869,3 +18869,59 @@ def test_gateway_emu_reads_the_image_and_keeps_nothing():
               r.returncode == 0 and "512,63,64,977" in open(seen).read(), r)
         check("the image is as it was", open(img, "rb").read() == data)
         check("nothing is left behind", os.listdir(work) == [])
+
+
+def test_starts_judges_one_start_and_switches_a_bad_one_off():
+    """harness/vcctrl-starts (lab, 2026-12-23): good needs two light changes
+    and 28 W; anything else ends with the plug off and no second try."""
+    print("\nstart test")
+    import contextlib
+    import io
+    import tempfile
+    st = _load("harness/vcctrl-starts", "starts_t")
+
+    def run(lights=(20, 32), watts=29300, before=(False, 0), obeys=True):
+        """Exit code and what was switched or typed."""
+        clock, plug, did = [1000.0], {"on": before[0], "mw": before[1]}, []
+
+        def vc(*a, **k):
+            did.append(" ".join(a).strip())
+            if a[0] == "power" and (obeys or a[1] == "off"):
+                plug.update(on=a[1] == "on", mw=watts if a[1] == "on" else 0)
+                plug["t"] = clock[0]
+        st.vc = vc
+        st.vc_json = lambda *a: (
+            {"power": {"on": plug["on"], "power_mw": plug["mw"]}}
+            if a[0] == "power" else
+            {"changes": [{"t": 900.0}] + [
+                {"t": plug["t"] + x} for x in lights]})
+        st.grab_camera = lambda tag: tag
+        st.time = type("T", (), {
+            "time": staticmethod(lambda: clock[0]),
+            "sleep": staticmethod(
+                lambda s: clock.__setitem__(0, clock[0] + max(s, 0.1))),
+            "strftime": staticmethod(lambda *a: "12:00:00"),
+            "localtime": staticmethod(lambda *a: None)})
+        with tempfile.TemporaryDirectory() as t, \
+                contextlib.redirect_stdout(io.StringIO()):
+            return st.one(t, 1, ""), did, clock[0]
+
+    rc, did, end = run()
+    check("a good start stays on and shows the clock's line",
+          rc == 0 and did[0] == "power on" and "power off" not in did
+          and "RTC.LOG" in did[-1], did)
+    check("a minute at 0 mW comes before it", end >= 1000 + 60 + st.RECORD_S)
+    for name, how in (("no lights", {"lights": ()}),
+                      ("one light change", {"lights": (20,)}),
+                      ("26 W", {"watts": 26200}),
+                      ("no watts", {"watts": None})):
+        rc, did, _ = run(**how)
+        check("%s: off, one start only, nothing typed" % name,
+              rc == 1 and did == ["power on", "power off"], (rc, did))
+    rc, did, _ = run(obeys=False)
+    check("a plug that does not go on is switched off",
+          rc == 1 and did == ["power on", "power off"], (rc, did))
+    for before in ((True, 29000), (None, None), (False, 500)):
+        rc, did, _ = run(before=before)
+        check("refused with the plug at %s" % (before,),
+              rc == 2 and did == [], (rc, did))

@@ -21,7 +21,10 @@ which the Gateway's BIOS setup shows, was not tried here.
 
 Tried 2026-12-23 with that day's image: start to `C:\>`, `DIR C:\` (20,873,216
 bytes free, as CHKDSK said on the machine), DINSPECT, and DOSKUTSU to its title
-after `SET BLASTER=A220 I5 D1 H5 T6`. Only CLEAN was tried.
+after `SET BLASTER=A220 I5 D1 H5 T6`. The same with the cleaned card's image
+(851,935,232 bytes free), and DOSAGS v0.1.2: `CD \DOSAGS`, `PLAY`, `PLAY 1`,
+`PLAY 6`. Shards of God is black for 70 to 105 s first, even with
+`--cycles 120000`. Only CLEAN was tried, and only without a window.
 
 | Good for | Not for |
 |---|---|

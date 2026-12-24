@@ -335,6 +335,19 @@ Rule from lab, 2026-12-23, after C: had run down to 7 MB:
    OverDrive), about 29 W, and two keyboard light changes
    (`lab/CARD-RESCUE.md`). Then DOSKUTSU's check run `ck`, only then measuring.
 
+## Start tests after a bad start
+
+`harness/vcctrl-starts` makes one cold start and judges it: 60 seconds at 0 mW
+first, room camera from power-on, then watts and keyboard lights. A bad start is
+switched off at once, and it never tries twice.
+
+    harness/vcctrl-starts one --out DIR --n 1 --card vcctrl
+    harness/vcctrl-starts off --card vcctrl      # before the next one
+
+It cannot read the BIOS line: look at the pictures it names before the next
+start, and stop at `CPU = ??? ??? MHz`. For the quiet half hour afterwards:
+`vcctrl-watch --watts 28 --still 999 --until HH:MM`.
+
 ## A demo for somebody who only watches
 
 `harness/vcctrl-demo` plays a list of scenes. Before each one a card fills the
