@@ -18968,6 +18968,30 @@ def test_starts_judges_one_start_and_switches_a_bad_one_off():
         check("refused with the plug at %s" % (before,),
               rc == 2 and did == [], (rc, did))
 
+    # The series: the planned times off, and it ends with the second bad one.
+    def many(results, before=(False, 0), offs_ok=True):
+        did, plan = [], iter(results)
+        st.plug = lambda: before
+        st.one = lambda out, n, card, off_s: (did.append(off_s), next(plan))[1]
+        st.readings = lambda n: did.append("read")
+        st.off = lambda card, why: (did.append("off"), offs_ok)[1]
+        with tempfile.TemporaryDirectory() as t, \
+                contextlib.redirect_stdout(io.StringIO()):
+            rc = st.series(os.path.join(t, "new"), "5.05 V", "")
+        return rc, did
+    real = st.plug, st.one, st.off
+    rc, did = many([0] * 10)
+    check("ten good starts: each read, then off", rc == 0 and did == [
+        x for m in st.OFFS_MIN for x in (m * 60, "read", "off")], did)
+    check("the second bad start ends it, good ones between or not",
+          many([1, 1])[1] == [60, 60]
+          and many([1, 0, 1])[1] == [60, 60, "read", "off", 900]
+          and many([1, 0, 1])[0] == 1, many([1, 0, 1]))
+    check("a refused start ends it", many([0, 2]) == (2, [60, "read", "off", 60]))
+    check("a plug that stays on ends it", many([0], offs_ok=False)[0] == 2)
+    check("nothing starts with the plug on", many([], (True, 29000)) == (2, []))
+    st.plug, st.one, st.off = real
+
     # The clock chip's ten minutes: 120 readings, lines DOS can take.
     did = []
     st.vc = lambda *a, **k: did.append(a[1].rstrip("\n"))

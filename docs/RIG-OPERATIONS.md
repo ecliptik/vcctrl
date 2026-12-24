@@ -345,6 +345,11 @@ switched off at once, and it never tries twice.
     harness/vcctrl-starts one --out DIR --n 1 --card vcctrl
     harness/vcctrl-starts off --card vcctrl      # before the next one
 
+With the owner's word for a whole series, up to ten starts, over at the second
+bad one; 1 or 15 minutes at 0 mW before each, about two hours for all ten:
+
+    harness/vcctrl-starts series --out NEWDIR --done "5.05 V; clamps ..." --card vcctrl
+
 It cannot read the BIOS line: note it from the pictures it names, but the lights
 and watts decide (`lab/CARD-RESCUE.md`). For the quiet half hour afterwards:
 `vcctrl-watch --watts 27 --still 999 --until HH:MM`.

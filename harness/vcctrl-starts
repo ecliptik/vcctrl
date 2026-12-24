@@ -2,6 +2,7 @@
 """One cold start of the Gateway, recorded and judged. Switches the plug.
 
     vcctrl-starts one --out DIR --n 1 [--card vcctrl]
+    vcctrl-starts series --out DIR --done "what was done inside" [--card vcctrl]
     vcctrl-starts chip --out DIR --n 1     # at C:\\>: ten minutes, 120 readings
     vcctrl-starts off [--card vcctrl]
 
@@ -20,13 +21,22 @@ picture alone is no fault either: the monitor may be off.
 A good start leaves the machine on, at C:\\>, with the clock chip's line of this
 start on the screen and in the last picture. `off` before the next one.
 
+`series` makes up to ten starts by itself, with a planned time at 0 mW before
+each (OFFS_MIN, short and long mixed so that both come early and late), and
+stops for good after the second bad one. After a good start it reads the clock
+chip ten times with DINSPECT, on the screen only, one picture each, and
+switches off. Only with the owner's word for a series; --done takes what was
+done inside and the 5 V reading, and goes above the table.
+
 `chip` reads the clock chip every five seconds on the running machine and counts
 how often it was silent (FF everywhere), with the plug's watts beside it in
 DIR/chipN.tsv. It uses C:\\RTCLOG.COM and Phil's CHOICE, both on the card, and
 adds 120 lines to C:\\XFER\\OUT\\RTC.LOG. The counts are on the screen, before and
 after, for the camera: silent, then answered.
 
-DIR/starts.tsv gets one line per start. --card writes one board line for each
+DIR/starts.tsv gets one line per start, DIR/startN.tsv every watt reading. The
+line says from which second on the monitor showed something; "dark" is either
+the monitor or no picture from the machine. --card writes one board line for each
 switching. Exit: 0 good, 1 bad and switched off, 2 refused, nothing switched.
 """
 
@@ -45,6 +55,10 @@ OFF_S = 60              # at 0 mW before the next start
 RECORD_S = 130          # the plug's reading can be a minute old: judge late
 PICTURE_S = 2
 GOOD_MW = 27500         # 28.3 to 30 W working, 26.1 to 26.7 W standing
+OFFS_MIN = (1, 1, 15, 15, 1, 1, 15, 15, 1, 1)   # the first comes after hours off
+BAD_MAX = 2             # the series ends with this many bad starts
+READINGS = 10           # of the clock chip after each good start of a series
+LIT = 100               # of 255: a dark room gives 10, text on the monitor 190
 BIOS_S = (5, 40)        # when the BIOS text can be on the screen
 
 
@@ -116,13 +130,23 @@ def off(card, reason):
     return False
 
 
-def one(out, n, card, lights_only=False):
+def lit(shot):
+    """Does this picture show a monitor with something on it? None: no idea."""
+    try:
+        from PIL import Image
+        with Image.open(shot) as im:
+            return im.convert("L").getextrema()[1] >= LIT
+    except Exception:                           # noqa: BLE001
+        return None
+
+
+def one(out, n, card, lights_only=False, off_s=OFF_S):
     if plug() != (False, 0):
         print("REFUSED: the plug is not off at 0 mW")
         return 2
-    print("waiting %d s at 0 mW" % OFF_S)
+    print("waiting %d s at 0 mW" % off_s)
     t = time.time()
-    while time.time() - t < OFF_S:
+    while time.time() - t < off_s:
         time.sleep(2)
         if plug() != (False, 0):
             print("REFUSED: somebody switched the plug, or it can't be read")
@@ -133,12 +157,13 @@ def one(out, n, card, lights_only=False):
     if not switch("on", card, "start test %d" % n):
         off(card, "start test %d: the plug did not say on" % n)
         return 1
-    seen, bios = [], []
+    seen, bios, shown = [], [], []
     while time.time() - t0 < RECORD_S:
         at = time.time() - t0
         shot = grab_camera("start%d-%03d" % (n, at))
         if shot and BIOS_S[0] <= at <= BIOS_S[1]:
             bios.append(shot)
+        shown.append((at, lit(shot) if shot else None))
         seen.append((at, plug()[1]))
         time.sleep(max(0.0, PICTURE_S - (time.time() - t0 - at)))
     lights, need = light_changes(t0)
@@ -159,13 +184,21 @@ def one(out, n, card, lights_only=False):
                % time.strftime("%H:%M", time.localtime(when * 60)))
             time.sleep(8)
         grab_camera("start%d-clock" % n)
+    first = [at for at, x in shown if x]
+    screen = ("screen from %.0f s" % first[0] if first else
+              "screen dark" if any(x is False for _, x in shown) else
+              "screen not seen")
+    with open(os.path.join(out, "start%d.tsv" % n), "w") as f:
+        f.writelines("%.0f\t%s\n" % (a, m) for a, m in seen)
     with open(os.path.join(out, "starts.tsv"), "a") as f:
         f.write("\t".join((
             str(n), time.strftime("%Y-%m-%d %T", time.localtime(t0)),
             "BAD: " + "; ".join(why) if why else "good",
             "lights " + " ".join("%.0f" % x for x in lights),
             "watts " + " ".join("%.0f:%.1f" % (a, m / 1e3)
-                                for a, m in seen[::5] if m is not None))) + "\n")
+                                for a, m in seen[::5] if m is not None),
+            screen, "off before %.0f s" % off_s)) + "\n")
+    print(screen)
     print("lights changed after %s s; %s W at the end"
           % (" and ".join("%.0f" % x for x in lights) or "no",
              "no" if watts is None else "%.1f" % (watts / 1e3)))
@@ -178,6 +211,50 @@ def one(out, n, card, lights_only=False):
     print("READ the clock's line in start%d-clock-camera.jpg: FFFF and a date of "
           "1980 mean that the chip was silent. Run nothing big then." % n)
     print("The BIOS line is in one of:\n  " + "\n  ".join(bios or ["NONE"]))
+    return 0
+
+
+def readings(n):
+    """The clock chip, asked by DINSPECT: nothing goes to the card. The screen
+    is cleared before each, or an old one passes for a new reading."""
+    shots = []
+    for k in range(1, READINGS + 1):
+        vc("type", "CLS\n")
+        time.sleep(1)
+        vc("type", "C:\\XFER\\IN\\DINSPECT --plain --show-undetected\n")
+        time.sleep(4)
+        shots.append(grab_camera("start%d-chip%02d" % (n, k)))
+    return shots
+
+
+def series(out, done, card, offs=OFFS_MIN):
+    """Up to len(offs) starts. 0: all made, 1: ended by bad ones, 2: refused."""
+    if os.path.exists(os.path.join(out, "starts.tsv")):
+        print("REFUSED: %s has starts already, take a new folder" % out)
+        return 2
+    if plug() != (False, 0):
+        print("REFUSED: the plug is not off at 0 mW")
+        return 2
+    os.makedirs(out, exist_ok=True)
+    with open(os.path.join(out, "starts.tsv"), "w") as f:
+        f.write("# before the series: %s\n" % done)
+    bad = 0
+    for n, minutes in enumerate(offs, 1):
+        rc = one(out, n, card, off_s=minutes * 60)
+        if rc == 2:
+            print("ENDED before start %d: refused" % n)
+            return 2
+        if rc == 1:
+            bad += 1
+            if bad == BAD_MAX:
+                print("ENDED: start %d was the second bad one" % n)
+                return 1
+            continue
+        readings(n)
+        if not off(card, "start test %d was good" % n):
+            print("ENDED after start %d: LOOK AT THE PLUG" % n)
+            return 2
+    print("ENDED: %d starts, %d bad" % (len(offs), bad))
     return 0
 
 
@@ -239,6 +316,11 @@ def main(argv=None):
                    help="cards or drives are out, or another processor is in: "
                         "the watt limit does not hold then, and one light "
                         "change (past the BIOS) is enough")
+    p = sub.add_parser("series")
+    p.add_argument("--out", required=True, help="a new folder")
+    p.add_argument("--done", required=True,
+                   help="what the owner did inside, and the 5 V reading")
+    p.add_argument("--card", default="")
     p = sub.add_parser("chip")
     p.add_argument("--out", required=True)
     p.add_argument("--n", type=int, required=True)
@@ -248,6 +330,9 @@ def main(argv=None):
     set_lock_owner("vcctrl-starts")
     if a.cmd == "off":
         return 0 if off(a.card, "between start tests") else 1
+    if a.cmd == "series":
+        sys.stdout.reconfigure(line_buffering=True)
+        return series(a.out, a.done, a.card)
     if a.cmd == "chip":
         return chip(a.out, a.n)
     return one(a.out, a.n, a.card, a.lights_only)
