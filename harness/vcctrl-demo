@@ -6,6 +6,9 @@
     vcctrl-demo send  OUTDIR                put it in C:\\DEMO (two restarts)
     vcctrl-demo run   OUTDIR [--tell NAME]  play it
                                             (hold rig.gateway2000 first)
+    vcctrl-demo run   OUTDIR --only CRAB    play one scene, for a repeat or an
+                                            evening with a pause after each
+    vcctrl-demo run   OUTDIR --from CRAB    play from that scene to the end
 
 The person watching only watches: DEMOCARD.EXE (dos/democard.c) shows the ID,
 the game and the hardware it READ, then the game runs, then the next card. A
@@ -245,24 +248,29 @@ def files_of(scenes, ids):
     out = {"DEMO.DAT": dat}
     parts = parts_of(scenes)
     for p, (_prof, group) in enumerate(parts, 1):
-        # Scene labels are the IDs, four letters, so none can be this one.
-        bat = ["@ECHO OFF"]
+        # Scene labels are the IDs, four letters, so none can be these two.
+        # %1: the scene to begin with. %2: ONE, no other after it.
+        bat = ["@ECHO OFF", 'IF NOT "%1"=="" GOTO %1']
         for i, s in enumerate(group):
+            if i:
+                bat.append('IF "%2"=="ONE" GOTO STOPNOW')
             bat += scene_lines(
                 s, group[i + 1]["id"] if i + 1 < len(group) else "PARTEND")
         last = p == len(parts)
-        bat += [":PARTEND", "C:", "CD \\",
+        bat += [":PARTEND", 'IF "%2"=="ONE" GOTO STOPNOW', "C:", "CD \\",
                 "%s\\DEMOCARD.EXE %s\\DEMO.DAT %s %s" % (
                     DEST, DEST, group[-1]["id"] if last
                     else parts[p][1][0]["id"], "/LAST" if last else "/NEXT"),
-                LAMP]
+                "GOTO LIGHT", ":STOPNOW", "C:", "CD \\", "CLS",
+                ":LIGHT", LAMP]
         out["PART%d.BAT" % p] = bat
     return {k: "\r\n".join(v) + "\r\n" for k, v in out.items()}
 
 
 def plan_of(scenes):
     return {"parts": [{"profile": prof, "ids": [s["id"] for s in g],
-                       "seconds": play_s(g)}
+                       "seconds": play_s(g),
+                       "each": [play_s([s]) for s in g]}
                       for prof, g in parts_of(scenes)],
             "total_s": total_s(scenes)}
 
@@ -327,6 +335,20 @@ def send(outdir):
     return 0 if job.get("ok") else 1
 
 
+def cut(plan, start, one):
+    """The plan from scene `start` on, or that scene only. None: not in it."""
+    for n, p in enumerate(plan["parts"]):
+        if start in p["ids"]:
+            i = p["ids"].index(start)
+            end = i + 1 if one else len(p["ids"])
+            first = dict(p, ids=p["ids"][i:end], seconds=sum(p["each"][i:end]),
+                         args=" %s%s" % (start, " ONE" if one else ""))
+            return {"parts": [dict(q, number=k) for k, q in enumerate(
+                        [first] + ([] if one else plan["parts"][n + 1:]),
+                        n + 1)]}
+    return None
+
+
 def play_part(n, part, cell):
     """Start one batch at a proven prompt and wait for its light.
     None when it ended as it should, else what went wrong."""
@@ -343,7 +365,8 @@ def play_part(n, part, cell):
             return "Num Lock could not be switched off, so the end of part " \
                    "%d could not be seen" % n
         before = grab_camera("demo-before")
-        vc("type", "%s\\PART%d.BAT\n" % (DEST, n))
+        vc("type", "%s\\PART%d.BAT%s\n" % (
+            DEST, part.get("number", n), part.get("args", "")))
         # Only here can a mistyped line be told from a running part: later the
         # silence looks the same, and somebody sits before an idle prompt.
         time.sleep(4)
@@ -383,14 +406,22 @@ def _stop(*_):
     raise KeyboardInterrupt
 
 
-def run(outdir, tell):
+def run(outdir, tell, start=None, one=False):
     try:
         with open(os.path.join(outdir, "plan.json")) as f:
             plan = json.load(f)
     except (OSError, ValueError) as exc:
         print("REFUSED: no plan in %s (%s)" % (outdir, exc))
         return 2
-    show(plan)
+    if start:
+        whole, plan = plan, cut(plan, start.upper(), one)
+        if plan is None:
+            print("REFUSED: no scene %s here. There are: %s" % (
+                start, " ".join(i for p in whole["parts"] for i in p["ids"])))
+            return 2
+        print("  from %s%s" % (start.upper(), ", only that" if one else ""))
+    else:
+        show(plan)
     cell = _script("vcctrl-cell")
     # A plain kill has to go through play_part's `finally` too, or the
     # keyboard stays locked by a runner that is gone.
@@ -431,11 +462,15 @@ def main(argv=None):
     p.add_argument("outdir")
     p.add_argument("--tell", default="",
                    help="bus names, comma-separated, never your own")
+    g = p.add_mutually_exclusive_group()
+    g.add_argument("--only", metavar="ID", help="this scene and no other")
+    g.add_argument("--from", metavar="ID", dest="start",
+                   help="this scene and all after it")
     a = ap.parse_args(argv)
     if a.what == "send":
         return send(a.outdir)
     if a.what == "run":
-        return run(a.outdir, a.tell)
+        return run(a.outdir, a.tell, a.only or a.start, bool(a.only))
     try:
         scenes, ids = read_tsv(a.scenes), read_tsv(a.ids)
     except OSError as exc:

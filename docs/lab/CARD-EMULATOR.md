@@ -11,7 +11,10 @@ free, makes a sparse working copy, and removes that copy afterwards: **whatever
 is saved inside is lost**, and the image is only read. Put `GATEWAY_EMU_DIR` on
 a big disk if `TMPDIR` is not on one.
 
-**One change, in the working copy only:** `menudefault` in CONFIG.SYS becomes
+`--add FOLDER=NAME` puts what is in FOLDER into `C:\NAME` of the working copy: a
+kit can be tried before it goes on the card.
+
+**One change to the card's own files, in the working copy only:** `menudefault` in CONFIG.SYS becomes
 `CLEAN,2`, because the other entries look for sound cards that are not there.
 `--profile NAME` picks another entry, `--profile ask` changes nothing.
 

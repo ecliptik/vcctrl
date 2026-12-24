@@ -18379,7 +18379,13 @@ def test_demo_checks_its_list_and_stops_at_the_first_wrong_thing():
           b1.index("CALL PLAY.EXE") < b1.index("SET A=\r\n")
           and "SET B=\r\n" in b1)
 
-    def play(running="PGSB", ends=("done", "done"), boots=0, share=0.3):
+    check("one scene alone: no other card, but the light", all(
+        x in b2 for x in ('IF NOT "%1"=="" GOTO %1\r\n:FERN\r\n',
+                          'IF "%2"=="ONE" GOTO STOPNOW\r\n:HAWK\r\n',
+                          ':PARTEND\r\nIF "%2"=="ONE" GOTO STOPNOW\r\n')))
+
+    def play(running="PGSB", ends=("done", "done"), boots=0, share=0.3,
+             **how_much):
         """What was typed and booted, and the exit code."""
         did, ends = [], list(ends)
 
@@ -18415,7 +18421,7 @@ def test_demo_checks_its_list_and_stops_at_the_first_wrong_thing():
                 contextlib.redirect_stdout(io.StringIO()) as said:
             with open(os.path.join(t, "plan.json"), "w") as f:
                 json.dump(plan, f)
-            return demo.run(t, ""), did, said.getvalue()
+            return demo.run(t, "", **how_much), did, said.getvalue()
 
     p1, p2 = "C:\\DEMO\\PART1.BAT", "C:\\DEMO\\PART2.BAT"
     r = play()
@@ -18438,6 +18444,18 @@ def test_demo_checks_its_list_and_stops_at_the_first_wrong_thing():
           r[:2] == (1, [p1, "let go"]), r)
     r = play(share=None)
     check("no camera picture is not a reason to stop", r[0] == 0, r)
+    r = play(start="crab", one=True)
+    check("one scene again: that and nothing else",
+          r[:2] == (0, [p1 + " CRAB ONE", "wait", "let go"]), r)
+    r = play(start="HAWK")
+    check("from a scene in the second part: its profile first",
+          r[:2] == (0, ["boot PGGUS", p2 + " HAWK", "wait", "let go"]), r)
+    r = play(start="CRAB")
+    check("from the first scene: everything", r[1][0] == p1 + " CRAB"
+          and p2 in r[1], r)
+    r = play(start="NOPE")
+    check("a scene that is not in it is refused, nothing typed",
+          r[:2] == (2, []) and "CRAB FERN HAWK" in r[2], r)
 
 
 def test_cell_camera_witness_asks_dos_and_never_trusts_a_digit():

@@ -332,8 +332,9 @@ Rule from lab, 2026-12-23, after C: had run down to 7 MB:
    one folder on the card, not copied again.
 3. **After each card evening** a full image on the control host.
 4. **A start counts only** with about 29 W and the keyboard lights' two changes
-   (`lab/CARD-RESCUE.md`), and `Pentium 80 MHz` in the BIOS line (with the
-   OverDrive). Then DOSKUTSU's check run `ck`, only then measuring.
+   (`lab/CARD-RESCUE.md`), and the clock chip's line in `C:\XFER\OUT\RTC.LOG`
+   with the right date (`lab/CPU-DIAGNOSIS.md`). The BIOS line's MHz proves
+   nothing. Then DOSKUTSU's check run `ck`, only then measuring.
 
 ## Start tests after a bad start
 
@@ -360,6 +361,17 @@ card says so and the scene is skipped.
     harness/vcctrl-demo build scenes.tsv OUT
     harness/vcctrl-demo send OUT              # to C:\DEMO, two restarts
     harness/vcctrl-demo run OUT --tell lab    # hold rig.gateway2000 first
+    harness/vcctrl-demo run OUT --only CRAB   # one scene, again or by itself
+    harness/vcctrl-demo run OUT --from CRAB   # from that scene to the end
+
+**Pause and repeat:** nothing can pause a running batch. For an evening with
+breaks, play it scene by scene with `--only`; the machine waits at `C:\>` in
+between. The same option repeats a scene.
+
+Try a list first without the machine: `harness/gateway-emu IMAGE --add OUT=DEMO
+--add KITFOLDER=KIT`, then `SET CONFIG=PGSB`, `SET BLASTER=A220 I5 D1 H5 T6` and
+`CALL C:\DEMO\PART1.BAT`. The emulator's sound is an SB16 and its video an S3
+Trio64, so the list for that has to say so, or every card skips its scene.
 
 The columns are in the script's own text (`head -60`). IDs and titles come from
 the lab repo's `demo/IDS.tsv`, never from the scene list. **Every scene must end by
