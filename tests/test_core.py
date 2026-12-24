@@ -13739,7 +13739,15 @@ def test_the_generated_bats_avoid_the_traps_this_card_has_already_sprung():
         check("%s uses full paths, since C:\\MTCP is not on the NET PATH"
               % name, "C:\\MTCP\\FTP.EXE" in text, name)
         check("%s does not claim success, only an attempt" % name,
-              "attempted" in text and "ERRORLEVEL" not in text.upper(), name)
+              "attempted" in text and "ERRORLEVEL" not in text.upper()
+              .replace("CLOCKOK.COM\r\nIF ERRORLEVEL 1 GOTO NOCLOCK", "")
+              .replace("CLOCKOK.COM\nIF ERRORLEVEL 1 GOTO NOCLOCK", ""), name)
+        if name == "VCGET.BAT":
+            ask = text.find("IF ERRORLEVEL 1 GOTO NOCLOCK")
+            check("VCGET.BAT asks for the clock chip before it writes anything",
+                  0 < ask < min(text.index("\\NUL MD "), text.index("\nECHO "))
+                  and "IF NOT EXIST C:\\DRIVERS\\CLOCKOK.COM GOTO CLOCKED"
+                  in text[:ask], text[:ask])
         # THE PASSWORD MUST NEVER REACH THE SCREEN. mTCP's FTP.EXE echoes
         # what it reads from a redirected stdin, so "Password: <value>" sat on
         # the Gateway's LCD -- where the room camera and the VGA capture
@@ -13780,7 +13788,8 @@ def test_the_generated_bats_avoid_the_traps_this_card_has_already_sprung():
     check("and the return directory is created too, so DIR shows the pair",
           "MD C:\\XFER\\OUT" in g, g)
     check("every MD is guarded, so a re-run is silent",
-          g.count("IF NOT EXIST") == g.count("MD "), g)
+          all(l.startswith("IF NOT EXIST") for l in g.split("\r\n")
+              if "MD " in l and not l.startswith("REM")), g)
 
     check("VCGET defaults to the configured destination",
           "C:\\XFER\\IN" in r["bats"]["VCGET.BAT"], r["bats"]["VCGET.BAT"])
@@ -18372,7 +18381,11 @@ def test_demo_checks_its_list_and_stops_at_the_first_wrong_thing():
     check("the last part has the end card",
           "HAWK /LAST\r\n" in b2 and "/NEXT" not in b2)
     check("every part ends with the light and nothing after it",
-          all(b.endswith(demo.LAMP + "\r\n") for b in (b1, b2)))
+          all(b.endswith(demo.LAMP + "\r\n:OVER\r\n") for b in (b1, b2)))
+    check("the clock chip is asked before every scene, and a no leaves the "
+          "light off", b2.count("CLOCKOK.COM > NUL\r\nIF ERRORLEVEL 1 GOTO "
+                                "NOCLOCK\r\n") == 2
+          and "%NEXT% /CLOCK\r\nGOTO OVER\r\n" in b2)
     check("a skipped scene goes to the next one, the last to the end",
           "FERN\r\nIF ERRORLEVEL 1 GOTO HAWK\r\n" in b2
           and "HAWK\r\nIF ERRORLEVEL 1 GOTO PARTEND\r\n" in b2)

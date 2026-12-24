@@ -10344,7 +10344,9 @@ class TransferJob(NetJob):
             return {"name": name, "ok": False,
                     "why": "no-return" if alive else "no-prompt",
                     "reason": ("%s did not come back, so whether it arrived on "
-                               "the target is unknown" % name) if alive else
+                               "the target is unknown. If its screen says CLOCK "
+                               "WRONG, nothing was written: the clock chip is "
+                               "silent" % name) if alive else
                               ("%s did not come back and the machine is not "
                                "responding to a keystroke either" % name)}
         got = self.cap._incoming_sha(back)
@@ -10916,6 +10918,12 @@ SET VGF=%1
 SET VGD=%2
 IF "%VGF%"=="" GOTO USAGE
 IF "%VGD%"=="" SET VGD=@@DEST@@
+REM NOTHING IS WRITTEN WHILE THE CLOCK CHIP IS SILENT: DOS may then hand out
+REM memory that is not there. dos/clockok.asm has the why.
+IF NOT EXIST C:\\DRIVERS\\CLOCKOK.COM GOTO CLOCKED
+C:\\DRIVERS\\CLOCKOK.COM
+IF ERRORLEVEL 1 GOTO NOCLOCK
+:CLOCKED
 REM MD ON 6.22 WILL NOT CREATE A NESTED PATH IN ONE GO, so the parent comes
 REM first. Both are IF NOT EXIST so a re-run is silent rather than noisy.
 IF NOT EXIST @@DESTPARENT@@\\NUL MD @@DESTPARENT@@
@@ -10955,6 +10963,9 @@ DEL C:\\MTCP\\VCGET2.RSP
 ECHO mTCP FTP session ended.
 ECHO.
 ECHO VCGET attempted: %VGD%\\%VGF%
+GOTO END
+:NOCLOCK
+ECHO VCGET wrote nothing: the clock chip is silent.
 GOTO END
 :USAGE
 ECHO Usage: VCGET name [destdir]

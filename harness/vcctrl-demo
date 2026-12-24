@@ -45,6 +45,10 @@ delete`. A game that has taken the keyboard ignores that; then `vcctrl power off
 the free space in the last half hour. Delete C:\\DEMO the same day, once
 DEMO.LOG is fetched.
 
+BEFORE EVERY SCENE CLOCKOK.COM asks whether the clock chip is there. If not, a
+red card stays on the screen and nothing more is started: DOS may then hand out
+memory that does not exist (docs/lab/OPEN-FAULTS.md, the clock chip).
+
 Every card, skip and end is a line in C:\\XFER\\OUT\\DEMO.LOG on the target.
 
 Exit: 0 played to the end (a skipped scene is in the log), 1 stopped, 2 refused.
@@ -84,6 +88,7 @@ boot = _script("vcctrl-boot")
 
 IDS = os.path.join(os.path.dirname(ROOT), "lab", "demo", "IDS.tsv")
 CARD = os.path.join(ROOT, "dos", "build", "DEMOCARD.EXE")
+CLOCK = os.path.join(ROOT, "dos", "build", "CLOCKOK.COM")
 OWNER = "vcctrl-demo"
 DEST = "C:\\DEMO"
 LAMP = boot.LAMP
@@ -228,7 +233,8 @@ def scene_lines(s, after):
     names = [x.split("=")[0] for x in s["set"].split()]
     prog = (s["command"].split() or [""])[0]
     card = "%s\\DEMOCARD.EXE %s\\DEMO.DAT %s" % (DEST, DEST, s["id"])
-    return ([":%s" % s["id"],
+    return ([":%s" % s["id"], "SET NEXT=%s" % s["id"],
+             "%s\\CLOCKOK.COM > NUL" % DEST, "IF ERRORLEVEL 1 GOTO NOCLOCK",
              "IF EXIST %s\\%s GOTO %s_" % (s["dir"].rstrip("\\"), prog, s["id"]),
              card + " /MISSING",
              "GOTO %s" % after,
@@ -253,7 +259,8 @@ def files_of(scenes, ids):
     out = {"DEMO.DAT": dat}
     parts = parts_of(scenes)
     for p, (_prof, group) in enumerate(parts, 1):
-        # Scene labels are the IDs, four letters, so none can be these two.
+        # Scene labels are the IDs, four letters, so none can be these.
+        # NOCLOCK leaves the light off: the runner stops there, as it should.
         # %1: the scene to begin with. %2: ONE, no other after it.
         bat = ["@ECHO OFF", 'IF NOT "%1"=="" GOTO %1']
         for i, s in enumerate(group):
@@ -266,8 +273,10 @@ def files_of(scenes, ids):
                 "%s\\DEMOCARD.EXE %s\\DEMO.DAT %s %s" % (
                     DEST, DEST, group[-1]["id"] if last
                     else parts[p][1][0]["id"], "/LAST" if last else "/NEXT"),
-                "GOTO LIGHT", ":STOPNOW", "C:", "CD \\", "CLS",
-                ":LIGHT", LAMP]
+                "GOTO LIGHT", ":NOCLOCK", "C:", "CD \\",
+                "%s\\DEMOCARD.EXE %s\\DEMO.DAT %%NEXT%% /CLOCK" % (DEST, DEST),
+                "GOTO OVER", ":STOPNOW", "C:", "CD \\", "CLS",
+                ":LIGHT", "SET NEXT=", LAMP, ":OVER"]
         out["PART%d.BAT" % p] = bat
     return {k: "\r\n".join(v) + "\r\n" for k, v in out.items()}
 
@@ -309,8 +318,8 @@ def no_room(listing, size):
 def send(outdir):
     """Stage the files and send them to C:\\DEMO. Exit code."""
     names = sorted(n for n in os.listdir(outdir)
-                   if n.endswith((".BAT", ".DAT", ".EXE")))
-    if "DEMO.DAT" not in names or "DEMOCARD.EXE" not in names:
+                   if n.endswith((".BAT", ".COM", ".DAT", ".EXE")))
+    if not {"DEMO.DAT", "DEMOCARD.EXE", "CLOCKOK.COM"} <= set(names):
         print("REFUSED: no demo in %s, build it first" % outdir)
         return 2
     if transfer_running():
@@ -387,7 +396,7 @@ def play_part(n, part, cell):
         set_lock_owner(None)
     return None if how == "done" else {
         "timeout": "part %d (%s) did not end in time: a scene hangs or waits "
-                   "for a key" % (n, " ".join(part["ids"])),
+                   "for a key, or a red card says that the clock chip is silent" % (n, " ".join(part["ids"])),
         "restarted": "the machine restarted during part %d" % n,
     }.get(how, "part %d: could not tell how it ended" % n)
 
@@ -489,9 +498,10 @@ def main(argv=None):
     plan = plan_of(scenes)
     show(plan)
     if a.what == "build":
-        if not os.path.exists(CARD):
-            print("REFUSED: no %s; make -C dos demo" % CARD)
-            return 2
+        for f in (CARD, CLOCK):
+            if not os.path.exists(f):
+                print("REFUSED: no %s; make -C dos demo" % f)
+                return 2
         if os.path.isdir(a.outdir) and os.listdir(a.outdir):
             print("REFUSED: %s is not empty" % a.outdir)
             return 2
@@ -500,6 +510,7 @@ def main(argv=None):
             with open(os.path.join(a.outdir, name), "w", newline="") as f:
                 f.write(text)
         shutil.copy(CARD, a.outdir)
+        shutil.copy(CLOCK, a.outdir)
         with open(os.path.join(a.outdir, "plan.json"), "w") as f:
             json.dump(plan, f, indent=1)
         print("written to %s" % a.outdir)

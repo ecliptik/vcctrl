@@ -1217,6 +1217,15 @@ first line of `AUTOEXEC.BAT`, adds a line to `C:\XFER\OUT\RTC.LOG`. `D=80`
 is a good battery and `D=00` a bad one; `D=FF` or a non-zero `ff=` is a chip
 not answering. It only reads the chip.
 
+**Guard, since 2026-12-23: `CLOCKOK.COM`** (`dos/clockok.asm`). Exit 1 when a
+reading of the chip within one second is FF, the DOS year is before 2026, or free
+XMS is more than the chip says is fitted, or not the number given behind it
+(43556 in PGSB; not read in PGGUS and PGADLIB). `vcctrl-demo` asks before every
+scene and shows a red STOP card; `VCGET.BAT` asks before it writes; kits call it
+before their first line. Not yet on the card: `C:\DRIVERS` and the new `VCGET.BAT`
+wait for a machine that starts reliably. Tried in the emulator with the chip there
+and with a build that finds it silent (`-DSILENT`), never on the Gateway.
+
 **Check for a round:** a boot dated 01-01-80, or XMS free other than 43556 KB
 under PGSB, means the chip misread during that boot. Restart before measuring.
 

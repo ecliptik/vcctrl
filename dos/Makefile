@@ -34,7 +34,7 @@ ASMFLAGS := -f bin
 OUTDIR   := build
 PAYLOAD  := ../../g2k/DRIVERS
 
-all: $(OUTDIR)/RDYPULSE.COM $(OUTDIR)/KEYWIT.COM $(OUTDIR)/RTCLOG.COM $(OUTDIR)/CELLDONE.COM
+all: $(OUTDIR)/RDYPULSE.COM $(OUTDIR)/KEYWIT.COM $(OUTDIR)/RTCLOG.COM $(OUTDIR)/CELLDONE.COM $(OUTDIR)/CLOCKOK.COM
 
 $(OUTDIR):
 	mkdir -p $(OUTDIR)
@@ -51,6 +51,10 @@ $(OUTDIR)/CELLDONE.COM: celldone.asm | $(OUTDIR)
 	$(ASM) $(ASMFLAGS) -o $@ $<
 	@echo "built $@ ($$(stat -c%s $@) bytes)"
 
+$(OUTDIR)/CLOCKOK.COM: clockok.asm | $(OUTDIR)
+	$(ASM) $(ASMFLAGS) -o $@ $<
+	@echo "built $@ ($$(stat -c%s $@) bytes)"
+
 $(OUTDIR)/RTCLOG.COM: rtclog.asm | $(OUTDIR)
 	$(ASM) $(ASMFLAGS) -o $@ $<
 	@echo "built $@ ($$(stat -c%s $@) bytes)"
@@ -61,7 +65,7 @@ WATCOM ?= $(abspath ../../dinspect/tools/watcom)
 WCL    := INCLUDE=$(WATCOM)/h WATCOM=$(WATCOM) PATH=$(WATCOM)/binl:$$PATH wcl
 WFLAGS := -bt=dos -ms -zq -w4 -k8192
 
-demo: $(OUTDIR)/DEMOCARD.EXE
+demo: $(OUTDIR)/DEMOCARD.EXE $(OUTDIR)/CLOCKOK.COM
 
 $(OUTDIR)/DEMOCARD.EXE: democard.c democpu.c democpu.h | $(OUTDIR)
 	$(WCL) -c $(WFLAGS) -0 -fo=$(OUTDIR)/democard.o democard.c
@@ -76,7 +80,7 @@ $(OUTDIR)/DEMOCARD.EXE: democard.c democpu.c democpu.h | $(OUTDIR)
 # somewhere nobody looks.
 install: all
 	@test -d $(PAYLOAD) || { echo "no $(PAYLOAD) -- not the card-image host"; exit 1; }
-	cp $(OUTDIR)/RDYPULSE.COM $(OUTDIR)/KEYWIT.COM $(OUTDIR)/CELLDONE.COM $(PAYLOAD)/
+	cp $(OUTDIR)/RDYPULSE.COM $(OUTDIR)/KEYWIT.COM $(OUTDIR)/CELLDONE.COM $(OUTDIR)/CLOCKOK.COM $(PAYLOAD)/
 	cp $(OUTDIR)/RTCLOG.COM $(PAYLOAD)/../
 	@echo "installed into $(PAYLOAD)"
 

@@ -7,6 +7,7 @@
  *     DEMOCARD file.DAT ID /NEXT   "restarting, next is ID"; stays on screen
  *     DEMOCARD file.DAT ID /LAST   the end card (ID is the last scene shown)
  *     DEMOCARD file.DAT ID /MISSING  its program is not on the card; exit 1
+ *     DEMOCARD file.DAT ID /CLOCK  CLOCKOK said no: red card, stays on screen
  *     DEMOCARD file.DAT ID /PROBE  read the hardware, print it, no card
  *
  * Exit 2: the file or the ID could not be read. A batch tests ERRORLEVEL 1,
@@ -580,13 +581,27 @@ int main(int argc, char **argv)
     int ok, gone, i;
 
     if (argc < 3 || strlen(argv[2]) != 4) {
-        puts("DEMOCARD file.DAT ID [/END | /NEXT | /LAST | /MISSING | /PROBE]");
+        puts("DEMOCARD file.DAT ID [/END | /NEXT | /LAST | /MISSING | /CLOCK | /PROBE]");
         return 2;
     }
     id = strupr(argv[2]);
     sw = argc > 3 ? strupr(argv[3]) : "";
     if (!strcmp(sw, "/END")) {
         log_line(id, "END");
+        return 0;
+    }
+    if (!strcmp(sw, "/CLOCK")) {        /* before the file: read nothing */
+        card_open();
+        for (i = 0; i < ROWS; i++)
+            bar(i, RED);
+        big(2, "STOP", RED);
+        put(18, 1, RED, "CLOCK CHIP SILENT. TELL US.");
+        put(20, 1, RED, "NOTHING MORE IS STARTED. NEXT WAS");
+        put(20, 35, RED, id);
+        r.h.ah = 2;             /* DOS prints its prompt below the card */
+        r.h.bh = 0;
+        r.x.dx = 23 << 8;
+        int86(0x10, &r, &r);
         return 0;
     }
     if (!read_section(argv[1], id)) {
