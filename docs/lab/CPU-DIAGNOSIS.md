@@ -13,7 +13,9 @@ setting, OverDrive, brick, 486.
 
 The Gateway's own supply is replaced: a **PicoRC and an ATX4VC** (owner,
 2026-12-22), fed by a 12 V brick (`FINDINGS.md`). Only the owner, with a multimeter on
-DC volts, at a free drive plug. Touch only the plug's contacts; two probes must
+DC volts, at a free drive plug. **The number that counts is the lowest one in the
+first minute after power-on**, not the one at `C:\>`: that is when the clock chip
+goes silent. Touch only the plug's contacts; two probes must
 never touch each other. **Never open the brick.**
 
 | Between | Right | Wrong |
@@ -33,8 +35,10 @@ where three red wires sit side by side, the very last one; black probe stays on
 the drive plug's black. Not the red wire at the other end: 12 V is beside it.
 
 1. Machine at `C:\>`: read them for a minute. Does the number move?
-2. During a start: watch red and black from power-on until `C:\>`, above all
-   when the memory count ends. If the meter has MIN, use it.
+2. During a start: watch red and black from power-on for a full minute, above all
+   when the memory count ends. If the meter has MIN/MAX, use it. An ordinary meter
+   shows an average a few times a second, and its MIN misses a dip of a few
+   thousandths of a second; the chip does not. Only an oscilloscope sees those.
 3. **Always, power cord out:** every clamp's lever flat down, no wire slips when
    pulled gently, no thin or broken strands, no brown or soft plastic. Loose: lever
    up, wire in to the stop, lever down, no bare copper outside, pull again. Then
@@ -73,12 +77,38 @@ test:
 3. Lift it out evenly at both ends. Look at the legs (bent, dark, one beside its
    hole) and into the socket. **Missing legs are normal:** the maker has 2, 3, 16,
    20, 21 and 22 removed when the chip is a BQ3285. Back in the same way round, pressed home evenly.
-4. Cord in, ten starts. **Good means: ten starts, and no silent chip in any of
-   their lines in `C:\XFER\OUT\RTC.LOG`** (`D=80`, `ff=0000`).
+4. Cord in, ten starts. **Steady means, ten times in a row:** both lights, the
+   chip answering at all three points (the DOS date is not 1980, HIMEM hands out
+   43,556 KB, `ff=0000` in AUTOEXEC's line), and 48,128 KB fitted. The lights alone
+   are not enough, see the next section.
 5. Faster than ten starts: `harness/vcctrl-starts chip` reads the chip 120 times
    in thirteen minutes on the running machine and gives a number to compare
    before and after each repair.
 6. Silent again: a new module, or its socket. Only then the steps below.
+
+### Eight starts on 2026-12-24, nothing changed inside as far as known
+
+Six reached `C:\>`, two stopped after the memory count. **In five of the six the
+chip was silent within the first 40 seconds.** Four of them handed out 60,940 KB
+instead of 43,556, two had the year 1980. Later in the same starts 2 of 60 readings
+were silent. Off for 1 or for 15 minutes made no difference that eight starts could
+show.
+
+**Can the silent chip cause the stop as well?** Phoenix' step list for BIOS 4.0
+(manual of 2000, for release 6; ours is 4.04 of 1994, so the order may differ)
+names no reading of the chip between the memory count (`60h`) and the shadow
+message (`6Ch`). It loads chipset registers with the chip's values earlier
+(`3Dh`), and sets up and switches on the caches in that stretch (`66h`, `68h`).
+
+- **For it:** wrong values read at `3Dh` would do no harm until the caches go on.
+  That gives one fault, and the same place every time the screen was seen.
+- **Against it:** a chip that is silent at any moment should also be caught by the
+  configuration check (`72h`) or the time of day (`A0h`). No start on record shows
+  a CMOS error message or a wrong time of day, only a wrong date later. And the
+  hang in the middle of a game has nothing to do with the chip's settings.
+
+So **one cause for both**, the 5 volts or ground, fits better than the chip causing
+the stop. Neither is proven.
 
 ## Step 1: the least load
 

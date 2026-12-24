@@ -227,6 +227,32 @@ def readings(n):
     return shots
 
 
+STEADY = """good by its lights is not steady yet. In start%d-steady.jpg:
+  the clock's line has ff=0000 and dos= with today's date, not 1980
+  Ext. Memory 48128 KB and XMS Memory 43556 KB free (another set of drivers
+  has its own number), and no "CMOS not answering"
+Steady is ten such starts in a row."""
+
+
+def steady_sheet(out, n, shots):
+    """The pictures that say whether the clock chip answered DOS, HIMEM and
+    AUTOEXEC, on one page. Read by a person: OCR gets digits wrong here."""
+    from PIL import Image
+    paths = [os.path.join(out, "start%d-clock-camera.jpg" % n)] + [
+        s for s in shots if s]
+    ims = [Image.open(p).convert("RGB").resize((960, 540))
+           for p in paths if os.path.exists(p)]
+    if not ims:
+        return None
+    page = Image.new("RGB", (1920, 540 * ((len(ims) + 1) // 2)))
+    for i, im in enumerate(ims):
+        page.paste(im.point(lambda v: min(255, v * 2)),
+                   (960 * (i % 2), 540 * (i // 2)))
+    dest = os.path.join(out, "start%d-steady.jpg" % n)
+    page.save(dest, quality=88)
+    return dest
+
+
 def series(out, done, card, offs=OFFS_MIN):
     """Up to len(offs) starts. 0: all made, 1: ended by bad ones, 2: refused."""
     if os.path.exists(os.path.join(out, "starts.tsv")):
@@ -250,11 +276,20 @@ def series(out, done, card, offs=OFFS_MIN):
                 print("ENDED: start %d was the second bad one" % n)
                 return 1
             continue
-        readings(n)
+        shots = readings(n)
+        # The machine is on: a broken sheet must not keep it on.
+        try:
+            sheet = steady_sheet(out, n, shots)
+        except Exception as exc:                # noqa: BLE001
+            sheet = None
+            sys.stderr.write("sheet: %s\n" % exc)
+        print("LOOK, " + STEADY % n if sheet else
+              "start %d: NO SHEET, read the pictures one by one" % n)
         if not off(card, "start test %d was good" % n):
             print("ENDED after start %d: LOOK AT THE PLUG" % n)
             return 2
-    print("ENDED: %d starts, %d bad" % (len(offs), bad))
+    print("ENDED: %d starts, %d bad by lights and watts. Steady or not is in "
+          "the sheets" % (len(offs), bad))
     return 0
 
 

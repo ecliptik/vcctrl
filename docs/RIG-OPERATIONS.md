@@ -351,7 +351,10 @@ bad one; 1 or 15 minutes at 0 mW before each, about two hours for all ten:
     harness/vcctrl-starts series --out NEWDIR --done "5.05 V; clamps ..." --card vcctrl
 
 It cannot read the BIOS line: note it from the pictures it names, but the lights
-and watts decide (`lab/CARD-RESCUE.md`). For the quiet half hour afterwards:
+and watts decide (`lab/CARD-RESCUE.md`). They only say that DOS was reached. For
+**steady**, read `startN-steady.jpg` of every start too: the clock chip answered
+DOS, HIMEM and AUTOEXEC, and the memory is right, ten times in a row
+(`lab/CPU-DIAGNOSIS.md`, step 0b). For the quiet half hour afterwards:
 `vcctrl-watch --watts 27 --still 999 --until HH:MM`.
 
 ## A demo for somebody who only watches

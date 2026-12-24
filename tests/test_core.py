@@ -19131,11 +19131,11 @@ def test_starts_judges_one_start_and_switches_a_bad_one_off():
               rc == 2 and did == [], (rc, did))
 
     # The series: the planned times off, and it ends with the second bad one.
-    def many(results, before=(False, 0), offs_ok=True):
+    def many(results, before=(False, 0), offs_ok=True, shots=()):
         did, plan = [], iter(results)
         st.plug = lambda: before
         st.one = lambda out, n, card, off_s: (did.append(off_s), next(plan))[1]
-        st.readings = lambda n: did.append("read")
+        st.readings = lambda n: did.append("read") or shots
         st.off = lambda card, why: (did.append("off"), offs_ok)[1]
         with tempfile.TemporaryDirectory() as t, \
                 contextlib.redirect_stdout(io.StringIO()):
@@ -19152,6 +19152,9 @@ def test_starts_judges_one_start_and_switches_a_bad_one_off():
     check("a refused start ends it", many([0, 2]) == (2, [60, "read", "off", 60]))
     check("a plug that stays on ends it", many([0], offs_ok=False)[0] == 2)
     check("nothing starts with the plug on", many([], (True, 29000)) == (2, []))
+    check("a picture that can't be read does not keep the machine on",
+          many([0, 1, 1], shots=[os.path.abspath(__file__)])[1]
+          == [60, "read", "off", 60, 900])
     st.plug, st.one, st.off = real
 
     # The clock chip's ten minutes: 120 readings, lines DOS can take.
