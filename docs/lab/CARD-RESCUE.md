@@ -13,26 +13,36 @@ the BIOS gets that far:
 | both RAM lines passed | both RAM lines passed |
 | System BIOS shadowed, Video BIOS shadowed, PS/2 Mouse detected, Plug and Play | nothing more, a cursor |
 
-So the BIOS did not recognise the processor. Suspects, none proven: seat and
-cooling of the OverDrive, the supply voltage at the start, the clock chip
-(misread on 2026-12-21), the board. In the good start at 16:10 the network card
-also got no resources from the BIOS (`E100BODI`: "did not receive the proper
-resources from the PCI BIOS"). A start on 12-21 13:23 looks like the bad ones.
+**`???` is not what stops it.** At 18:04 the same day the BIOS said
+`Pentium 80 MHz` and stood at the same place; at 17:47 it said `???` and went on.
+Every bad start stops after `Extended RAM Passed` and before
+`System BIOS shadowed`. The PhoenixBIOS 4.0 manual (test point table, edition of
+2000, ours is 4.04 of 1994) lists there: 62h address lines of extended memory,
+66h advanced cache registers, **68h enable external and CPU caches**, 69h system
+management memory, 6Ch the shadow message. Keyboard and disk come later.
 
-**A start is good when all three are true:**
+Suspects, none proven: the OverDrive, its contact in the socket, its voltage;
+then the board. The strongest test is another processor in the same socket.
+
+**How often** (24 power-ons since 12-16, from the plug's log and the keyboard
+lights): 0 of 5 bad before 12-21 13:23, 1 of 11 until the hang on 12-23 15:14, at
+least 4 of 8 after it. The time without power makes no difference: good after
+23 seconds and after 4.6 days, bad after 1, 11 and 13 minutes.
+
+**A start is good when 2 and 3 are true.** The BIOS line is worth noting, no more:
 
 1. the BIOS picture says `Pentium 80 MHz`;
-2. the plug reads 29 to 30 W at `C:\>`. About **26 W** means that the processor
+2. the plug reads 28.3 to 30 W at `C:\>`. About **26 W** means that the processor
    stands: so it was in the hung game, and in the bad starts;
 3. the keyboard lights change twice, within a minute or so of power-on. Once is
    enough right after a start that was cut short: the BIOS's pattern is then
    still standing (seen 2026-12-23, 17:50).
 
-No picture alone proves nothing: on the 15:44 start the monitor was off. Its
+A dark picture alone proves nothing: on the 15:44 start the monitor was off. Its
 blue light at the lower right of the camera picture shows whether it is on.
 
-Relay off for 16 seconds, 11 minutes and 20 minutes did not cure it. Pulling
-the plug did, once; that may be chance.
+Pulling the plug for 10 seconds came before one good start; after the counts above
+that is most likely chance.
 
 ## 1. The next start (only on the owner's word)
 

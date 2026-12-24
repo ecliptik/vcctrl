@@ -8,13 +8,13 @@ lab's start test after the bad starts of 2026-12-23. Hold rig.gateway2000
 first. `one` refuses unless the plug is off, waits until it has read 0 mW for
 60 seconds, switches it on, and records for about two minutes: a room-camera
 picture every two seconds, the plug's watts, the keyboard lights. A start is
-GOOD when the lights changed twice and the plug reads 28 W or more. On anything
+GOOD when the lights changed twice and the plug reads 27.5 W or more. On anything
 else it switches the plug off and exits 1: no second try, somebody has to look.
 
-ONE THING IT CANNOT READ is the BIOS line. It prints which pictures to look at.
-If they say "CPU = ??? ??? MHz", that start is bad too, whatever this says:
-`vcctrl-starts off`, and stop. A dark picture alone is no fault: the monitor
-may be off.
+It cannot read the BIOS line; it prints which pictures show it. Write that line
+down, but don't judge by it: on 2026-12-23 one start stood there with
+"Pentium 80 MHz", and one with "??? ??? MHz" went past that point. A dark
+picture alone is no fault either: the monitor may be off.
 
 A good start leaves the machine on, at C:\\>, with the clock chip's line of this
 start on the screen and in the last picture. `off` before the next one.
@@ -37,7 +37,7 @@ from vcctrl_common import (  # noqa: E402
 OFF_S = 60              # at 0 mW before the next start
 RECORD_S = 130          # the plug's reading can be a minute old: judge late
 PICTURE_S = 2
-GOOD_MW = 28000         # 29 to 30 W working, about 26 W standing in BIOS
+GOOD_MW = 27500         # 28.3 to 30 W working, 26.1 to 26.7 W standing
 BIOS_S = (5, 40)        # when the BIOS text can be on the screen
 
 
@@ -78,7 +78,7 @@ def judge(lights, watts, need=2):
     if watts is None:
         why.append("no watts read")
     elif watts < GOOD_MW:
-        why.append("%.1f W, a working machine draws 29 to 30" % (watts / 1e3))
+        why.append("%.1f W, a working machine draws 28.3 to 30" % (watts / 1e3))
     return why
 
 
@@ -148,7 +148,7 @@ def one(out, n, card):
     with open(os.path.join(out, "starts.tsv"), "a") as f:
         f.write("\t".join((
             str(n), time.strftime("%Y-%m-%d %T", time.localtime(t0)),
-            "BAD: " + "; ".join(why) if why else "good, BIOS line not read",
+            "BAD: " + "; ".join(why) if why else "good",
             "lights " + " ".join("%.0f" % x for x in lights),
             "watts " + " ".join("%.0f:%.1f" % (a, m / 1e3)
                                 for a, m in seen[::5] if m is not None))) + "\n")
@@ -159,9 +159,9 @@ def one(out, n, card):
         print("BAD start %d: %s" % (n, "; ".join(why)))
         off(card, "start test %d was bad" % n)
         return 1
-    print("GOOD start %d, C:\\> after %.0f s, if the BIOS line agrees."
+    print("GOOD start %d, C:\\> after %.0f s."
           % (n, lights[need - 1]))
-    print("LOOK for 'Pentium 80 MHz' in:\n  " + "\n  ".join(bios or ["NONE"]))
+    print("The BIOS line is in one of:\n  " + "\n  ".join(bios or ["NONE"]))
     return 0
 
 

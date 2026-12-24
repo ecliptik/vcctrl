@@ -18873,7 +18873,7 @@ def test_gateway_emu_reads_the_image_and_keeps_nothing():
 
 def test_starts_judges_one_start_and_switches_a_bad_one_off():
     """harness/vcctrl-starts (lab, 2026-12-23): good needs two light changes
-    and 28 W; anything else ends with the plug off and no second try."""
+    and 27.5 W; anything else ends with the plug off and no second try."""
     print("\nstart test")
     import contextlib
     import io

@@ -331,9 +331,9 @@ Rule from lab, 2026-12-23, after C: had run down to 7 MB:
    compare them, delete that folder **the same day**. Game data is used from the
    one folder on the card, not copied again.
 3. **After each card evening** a full image on the control host.
-4. **A start counts only** with `Pentium 80 MHz` in the BIOS line (with the
-   OverDrive), about 29 W, and two keyboard light changes
-   (`lab/CARD-RESCUE.md`). Then DOSKUTSU's check run `ck`, only then measuring.
+4. **A start counts only** with about 29 W and the keyboard lights' two changes
+   (`lab/CARD-RESCUE.md`), and `Pentium 80 MHz` in the BIOS line (with the
+   OverDrive). Then DOSKUTSU's check run `ck`, only then measuring.
 
 ## Start tests after a bad start
 
@@ -344,9 +344,9 @@ switched off at once, and it never tries twice.
     harness/vcctrl-starts one --out DIR --n 1 --card vcctrl
     harness/vcctrl-starts off --card vcctrl      # before the next one
 
-It cannot read the BIOS line: look at the pictures it names before the next
-start, and stop at `CPU = ??? ??? MHz`. For the quiet half hour afterwards:
-`vcctrl-watch --watts 28 --still 999 --until HH:MM`.
+It cannot read the BIOS line: note it from the pictures it names, but the lights
+and watts decide (`lab/CARD-RESCUE.md`). For the quiet half hour afterwards:
+`vcctrl-watch --watts 27 --still 999 --until HH:MM`.
 
 ## A demo for somebody who only watches
 

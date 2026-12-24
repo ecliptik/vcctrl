@@ -92,7 +92,7 @@ def running(name):
 
 def draw():
     """What the plug says about a machine that does not answer. Measured on
-    the Gateway with the OverDrive, 2026-12-23: 29 to 30 W working or at C:\\>,
+    the Gateway with the OverDrive, 2026-12-23: 28.3 to 30 W working or at C:\\>,
     about 26 W hung in a game or stuck in BIOS."""
     try:
         mw = (vc_json("power", "state").get("power") or {}).get("power_mw")
@@ -103,7 +103,7 @@ def draw():
     return "It draws %.1f W; %s" % (mw / 1000.0, (
         "it is off." if mw < 8000 else
         "about 26 W is how it looked when it stood in BIOS or a game."
-        if mw < 28000 else "that is the draw of a machine that works."))
+        if mw < 27500 else "that is the draw of a machine that works."))
 
 
 def main(argv=None):
