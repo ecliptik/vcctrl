@@ -31,9 +31,20 @@ if argv[:2] == ["lock", "acquire"]:
     if os.environ.get("FAKE_LOCKED"):
         out, rc = {"ok": False, "error": "input locked by 'operator'"}, 1
 elif argv[0] == "shot" and os.environ.get("FAKE_NOPIC"):
-    out.update(picture=False, state=os.environ["FAKE_NOPIC"],
-               reason="no new frame while waiting")
-    rc = 1
+    # The real client writes this answer. A made-up one hid that it kept
+    # `state` to itself (2026-12-24).
+    from importlib.machinery import SourceFileLoader
+    from importlib.util import module_from_spec, spec_from_loader
+    loader = SourceFileLoader("client", os.path.join(
+        os.path.dirname(os.path.abspath(__file__)),
+        os.pardir, "bin", "vcctrl-client"))
+    client = module_from_spec(spec_from_loader("client", loader))
+    sys.dont_write_bytecode = True
+    loader.exec_module(client)
+    sys.exit(client.write_frame(
+        {"ok": True, "picture": False, "state": os.environ["FAKE_NOPIC"],
+         "reason": "no new frame while waiting"},
+        argv[argv.index("--out") + 1]))
 elif "--out" in argv:
     frame(argv[argv.index("--out") + 1])
     out.update(picture=True, state="live", settled=True)

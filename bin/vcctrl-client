@@ -537,6 +537,10 @@ def write_frame(resp, path):
             return 1
         sys.stderr.write("no picture: %s%s\n" % (
             resp.get("reason", "reason not given"), note))
+        # The rest of the answer too: `state` tells a capture stick that is
+        # gone from a screen that is blank.
+        sys.stdout.write(json.dumps(dict(resp, out=None), indent=2,
+                                    sort_keys=True) + "\n")
         return 1
 
     tmp = path + ".part"
