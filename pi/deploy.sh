@@ -314,7 +314,9 @@ if [ "${1:-}" = "--mcp" ]; then
   python3 -m py_compile "$SRC/agent/vcctrl_mcp.py" || \
     { echo "refusing: agent/vcctrl_mcp.py does not compile" >&2; exit 1; }
   rdir="/tmp/vcctrl-mcp-deploy.$$"
-  $SSH "$HOST" "rm -rf $rdir && mkdir -p $rdir/agent $rdir/pi" || explain_hang
+  $SSH "$HOST" "rm -rf $rdir && mkdir -p $rdir/agent $rdir/pi $rdir/common/fonts" || explain_hang
+  $SCP "$SRC/common/vcscreentext.py" "$HOST:$rdir/common/" || explain_hang
+  $SCP "$SRC"/common/fonts/*.bin "$HOST:$rdir/common/fonts/" || explain_hang
   $SCP "$SRC/agent/vcctrl_mcp.py" "$SRC/agent/requirements.txt" \
     "$HOST:$rdir/agent/" || explain_hang
   $SCP "$SRC/pi/install.sh" "$HOST:$rdir/pi/" || explain_hang

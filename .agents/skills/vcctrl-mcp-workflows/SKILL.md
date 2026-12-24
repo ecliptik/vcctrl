@@ -123,6 +123,17 @@ from one that has fallen off the wire") -- the lesson generalizes past
 staleness to absence-of-transition specifically: check what state the
 signal was already in before concluding "no change" means "no attempt."
 
+**Every input tool answers with a picture of the screen afterwards.** Read it
+instead of calling `vcctrl_burst` to confirm a typed command. It waits for a
+still screen, 1.2 s at most: with `settled: false`, or a command that takes
+longer, look again with `vcctrl_shot`. Pass `image=false` in a long key
+sequence, and for repeated input into a running game. `vcctrl_zoom` for small
+text, `vcctrl_screen_text` for exact characters.
+
+**`why: human_first` means a person is using the web KVM right now.** Nothing
+was sent. Wait `retry_after_s` and look at the screen before going on: they may
+have changed it.
+
 **Consequential actions require a named `confirm`, not a boolean.** Power
 actions, any `vcctrl_combo` matching the Ctrl-Alt-Delete chord, and anything
 that reboots the target (file send/refresh/get, `run_cell`, `run_sweep`,
@@ -160,8 +171,10 @@ dropping or merging characters -- see `vcctrl-rig-hazards`), a call that
 returns without error is not proof the target received what you intended.
 Use `vcctrl_verify_input` or a follow-up `vcctrl_shot`/`vcctrl_frame` to
 confirm, especially before a step that depends on prior input having landed
-(e.g. before a `confirm`-gated action). **Prefer `vcctrl_burst` over
-`vcctrl_shot` for this right after typing.** Measured 2026-08-26: `shot()`
+(e.g. before a `confirm`-gated action). The picture that comes with the
+input tool's own answer, and `vcctrl_shot` without `n`, take only frames from
+after the call. **`vcctrl_shot(n=...)` does not: prefer `vcctrl_burst` over it
+right after typing.** Measured 2026-08-26, when every shot was like that: `shot()`
 returned a "judged" frame 12.85s stale -- the previous screen content --
 immediately after two commands that had, per a `burst()` taken seconds
 later, both landed and rendered correctly. `shot()`'s picture-judgement

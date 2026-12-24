@@ -24,7 +24,7 @@ Chosen by `VCCTRL_MCP_ROLE`:
 | Transport | stdio | streamable-http |
 | Talks to the daemon via | `bin/vcctrl` over SSH | `/usr/local/bin/vcctrl` directly, no SSH |
 | Reached at | a local subprocess Claude Code spawns | `https://<rig>.ts.net/mcp` |
-| Tool count | 59 | 55 -- no harness workflows (below) |
+| Tool count | 89 | 84 -- no harness workflows (below) |
 
 Named after `vcctrl.yaml`'s own `control:`/`daemon:` sections, not after a
 specific board -- the daemon host has already changed hardware once
@@ -67,13 +67,52 @@ the local filesystem, so the host-boundary machinery simply isn't needed.
 | group | examples | notes |
 |---|---|---|
 | status/read | `vcctrl_status`, `_board`, `_caps`, `_keymap`, `_activity`, `_power_state` | no lock needed |
-| capture | `_shot`, `_frame`, `_burst`, `_timeline`, `_record`, `_level`, `_camera_shot`, `_camera_state` | files land on whichever machine runs the MCP server; camera is a separate, ringless device -- see `vcctrl-camera` |
+| capture | `_shot`, `_zoom`, `_screen_text`, `_frame`, `_burst`, `_timeline`, `_record`, `_level`, `_camera_shot`, `_camera_state` | the picture comes with the answer (below); files land on whichever machine runs the MCP server; camera is a separate, ringless device -- see `vcctrl-camera` |
 | input | `_key`, `_type`, `_hold`, `_combo`, `_mouse_move/_click/_down/_up/_release_all/_wheel`, `_verify_input` | takes the shared hardware lock |
+| USB disk images | `_msd_status`, `_msd_list`, `_msd_mount`, `_msd_eject` | for a target on a USB cable (`docs/MSD.md`); mount and eject want a named confirm |
 | power | `_power` (on/off/cycle) | board-scoped; refuses on a board the configured plug doesn't control |
 | file transfer | `_stage_file`, `_send_file`, `_file_status`, `_get_file`, `_pulled`, ... | reboots the target for send/refresh/get |
 | harness workflows (**vm only**) | `_preflight`, `_run_cell`, `_run_sweep`, `_collect`, `_job_status` | long-running, launched as background jobs |
 
+### Pictures
+
+Since 2026-12-24, after JetKVM's agent tools. Every input tool (`_key`,
+`_type`, `_hold`, `_combo`, `_mouse_*`, ...) answers with the screen as it is
+afterwards, as MCP image content beside the JSON. So do `_shot`,
+`_camera_shot`, `_lastgood` and `_frame`.
+
+- **It waits for a still screen, 1.2 s at most.** The daemon does the waiting
+  (`vcctrl shot --settle S --lead S`), at the full frame rate: still means that
+  nothing but a cursor changed for 0.25 s, and nothing in the first 0.3 s after
+  a key counts. It takes only frames from after the key. `settled: false` is no
+  fault, a game never stands still. A DOS command that takes longer is still
+  running in the picture: look again with `_shot`.
+- **At most 1024 pixels on the longest side**; a 640x480 capture is sent as it
+  is. `image` has both sizes, and `_shot(image_max=...)` changes it.
+- **`image=false` leaves it out**, and then the tool looks at nothing: for long
+  key sequences, and to save tokens and up to 1.5 s a call.
+- The file path (`out`), the `picture: false` verdict with its reason and the
+  lock are as they were. A refused or failed input has no picture. The lock is
+  given back before looking. After input the path and the verdict are under
+  `screen`; the last 200 of those files are kept.
+- If the capture stick is gone altogether, the room camera's picture comes
+  instead, with `image_from` saying so. A blank screen is never replaced.
+
+`_zoom(x, y, width, height)` takes a new picture and sends one region of it in
+full capture detail, small ones enlarged up to 4 times. The coordinates are
+pixels of the picture you got; if you asked for that one with another
+`image_max`, pass the same. `camera=true` zooms the room camera.
+
+`_screen_text` reads a DOS text screen exactly, by its font
+(`docs/SCREEN-TEXT.md`). It refuses rather than guesses, and passes unsure
+cells (U+FFFD) and the reason on.
+
 ## 3. The safety model
+
+- **A person goes first.** For 3 seconds after somebody's last key or mouse
+  movement in the web KVM, an agent's input is refused (`why: human_first`,
+  `retry_after_s`), lock or no lock. Letting go of a held key or button is
+  always allowed. The harness scripts are not held back.
 
 - **A shared hardware lock, not a free-for-all.** Any tool that sends input
   acquires the daemon's own Arbiter lock first, under its own identity
@@ -279,6 +318,13 @@ merely unit-tested:
 | daemon mode: over the tailnet (`https://.../mcp`) | **working** -- real `claude mcp add --transport http`, connects; DNS-rebinding-protection allowlist configured automatically at install time |
 | daemon mode + vcweb coexistence | **working** -- `/` (KVM UI) and `/mcp` on the same hostname/port, added without disturbing the existing mapping; `vcctrld` confirmed untouched (same PID) across the `--mcp` deploy |
 | Mac Plus (any tool, any board-specific behavior) | **not exercised** -- deferred, PC/DOS proven out first |
+
+**2026-12-24, pictures, zoom, screen text, disk images: tested without the
+machine only.** Tested through the real `mcp` package in both modes over a fake
+`vcctrl`, and the wait for a still screen on a made-up 30 fps stream. Not yet
+seen on a real screen: whether 0.3 s after a key is enough, whether the VGA
+stick's noise stays under the limit for "still" (the room camera's does), and
+any disk image on a real USB target.
 
 Known gaps:
 

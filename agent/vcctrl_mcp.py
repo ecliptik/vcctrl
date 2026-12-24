@@ -84,6 +84,9 @@ WHAT IS DELIBERATELY NOT HERE:
 """
 
 import atexit
+import base64
+import collections
+import io
 import itertools
 import json
 import os
@@ -126,6 +129,25 @@ except ImportError:
         _spec.loader.exec_module(audio_bands)
     else:
         audio_bands = None
+
+# common/vcscreentext, by the same two layouts. It needs numpy, so it is
+# loaded on the first vcctrl_screen_text and not at start.
+_SCREENTEXT = None
+
+
+def _screentext():
+    global _SCREENTEXT
+    if _SCREENTEXT is None:
+        import importlib.util
+        path = next(p for p in (
+            os.path.join(REPO_ROOT, "common", "vcscreentext.py"),
+            os.path.join(REPO_ROOT, "vcscreentext.py")) if os.path.isfile(p))
+        spec = importlib.util.spec_from_file_location("vcscreentext", path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        _SCREENTEXT = mod
+    return _SCREENTEXT
+
 
 # control mode: bin/vcctrl next to this checkout, which SSHes to the
 # daemon host. daemon mode: /usr/local/bin/vcctrl, the same vcctrl-client
@@ -516,6 +538,102 @@ def _gated_run(args, profile=None, timeout=60.0):
             lock.release()
 
 
+# ---------------------------------------------------------------- pictures
+# A tool's answer carries the picture itself, as MCP image content beside the
+# JSON text. The file path stays in the JSON, but in daemon mode that file is on
+# the daemon host, where a remote agent cannot read it.
+
+IMAGE_MAX = 1024        # longest side sent; the capture's own size if smaller
+SETTLE_S = 1.2          # wait this long at most for the screen to stand still
+LEAD_S = 0.3            # after a key, stillness before this proves nothing
+KEEP_AFTER = 200        # pictures kept from after input; nobody asked for these
+_after_files = collections.deque()
+
+
+def _shown(size, image_max):
+    """The size a capture of `size` is sent at. vcctrl_zoom turns the agent's
+    coordinates back with the same rule, so nothing has to be remembered
+    between calls (in daemon mode several agents share this process)."""
+    f = min(1.0, float(image_max) / max(size))
+    return max(1, round(size[0] * f)), max(1, round(size[1] * f))
+
+
+def _with_image(res, path, image_max=IMAGE_MAX, into=None):
+    """`res` as the tool's answer, with the picture at `path` beside it.
+    `into` is the dict that gets the sizes (default: res itself). Without a
+    picture, or when it cannot be read, plain `res`."""
+    if not path or not os.path.exists(path):
+        return res
+    into = res if into is None else into
+    with open(path, "rb") as f:
+        data = f.read()
+    try:
+        from PIL import Image
+        im = Image.open(io.BytesIO(data))
+        full, size = im.size, _shown(im.size, image_max)
+        if size != full:
+            buf = io.BytesIO()
+            im.convert("RGB").resize(size, Image.LANCZOS).save(
+                buf, "JPEG", quality=85)
+            data = buf.getvalue()
+        into["image"] = {"width": size[0], "height": size[1],
+                         "capture_width": full[0], "capture_height": full[1]}
+    except Exception as exc:                    # noqa: BLE001
+        into["image_error"] = "%s: %s" % (type(exc).__name__, exc)
+        return res
+    from mcp_types import CallToolResult, ImageContent, TextContent
+    return CallToolResult(content=[
+        TextContent(type="text", text=json.dumps(res, indent=2)),
+        ImageContent(type="image", mime_type="image/jpeg",
+                     data=base64.b64encode(data).decode())])
+
+
+def _take_shot(resolved, hint="shot", lead_s=0.0):
+    """(the daemon's answer, path or None) of a judged frame taken once the
+    screen stands still, SETTLE_S at most."""
+    path = _scratch_path(hint, ".jpg")
+    res = _run_vcctrl(["shot", "--out", path, "--settle", SETTLE_S,
+                       "--lead", lead_s] + _profile_flag(resolved))
+    return res, (path if os.path.exists(path) else None)
+
+
+def _take_camera():
+    path = _scratch_path("camshot", ".jpg")
+    res = _run_vcctrl(["camera", "shot", "--out", path])
+    return res, (path if os.path.exists(path) else None)
+
+
+def _act(args, profile, image, timeout=60.0):
+    """_gated_run for a tool that changes something on the target, and then
+    the picture of what it did. Refused or failed: no picture, nothing was
+    done. The lock is released as always, before the picture: looking needs
+    none."""
+    res = _gated_run(args, profile, timeout=timeout)
+    if not image or res.get("ok") is not True:
+        return res
+    resolved = _resolve_profile(profile)
+    shot, path = _take_shot(resolved, "after", LEAD_S)
+    screen = {k: shot[k] for k in ("picture", "settled", "state", "reason",
+                                   "error", "stderr") if k in shot}
+    if path is None and shot.get("state") == "unavailable" and not resolved:
+        # The capture stick is gone, which is not the same as a screen without
+        # a picture. The room camera sees the monitor, if there is one.
+        time.sleep(SETTLE_S)
+        cam, path = _take_camera()
+        if path:
+            screen["image_from"] = "room camera, not the screen capture"
+    screen["out"] = path
+    res["screen"] = screen
+    if path:
+        _after_files.append(path)
+        while len(_after_files) > KEEP_AFTER:
+            try:
+                os.remove(_after_files.popleft())
+            except OSError:
+                pass
+    return _with_image(res, path, into=screen)
+
+
 # ------------------------------------------------------------------ server
 
 mcp = MCPServer(
@@ -531,6 +649,11 @@ mcp = MCPServer(
         "'unsupported' and 'unknown' as different facts, not both as "
         "failure. Input tools take a shared hardware lock and refuse "
         "outright (never force) if a human or another session holds it. "
+        "Input tools answer with a picture of the screen once it stands "
+        "still (1.2 s at most, so a slow command may still be running: look "
+        "again with vcctrl_shot); pass image=false to leave it out. "
+        "vcctrl_zoom shows one region in full detail, vcctrl_screen_text "
+        "reads a DOS text screen exactly. "
         "`vcctrl_combo` requires confirm=\"reboot\" when the chord matches "
         "Ctrl-Alt-Delete. Many tools accept an optional `profile` argument "
         "to address a SECOND vcctrld instance on the same host (a named "
@@ -730,19 +853,102 @@ def vcctrl_video_state(profile: "str | None" = None) -> dict:
 
 
 @mcp.tool()
-def vcctrl_shot(n: "int | None" = None, profile: "str | None" = None) -> dict:
-    """One selected (judged) frame, written to a local file on THIS
-    machine, or an explicit 'no picture'. Two-valued: the file exists iff
-    the daemon says picture; a failed shot removes any stale file at that
+def vcctrl_shot(n: "int | None" = None, profile: "str | None" = None,
+                image: bool = True, image_max: int = IMAGE_MAX) -> dict:
+    """The screen: one judged frame as a picture, or an explicit 'no
+    picture'. Waits until the screen stands still, 1.2 s at most; `settled`
+    false means it was still moving (a game always is). Pass n to judge the
+    last n frames at once instead, with no wait.
+
+    The picture is at most image_max pixels on its longest side (`image` has
+    its size and the capture's); image=false leaves it out. `out` is the
+    full-size file on the machine this server runs on. Two-valued: it exists
+    iff the daemon says picture; a failed shot removes any stale file at that
     path rather than leaving it for a caller to mistake for this run's."""
-    out_path = _scratch_path("shot", ".jpg")
-    args = ["shot", "--out", out_path]
-    if n is not None:
-        args.append(n)
     resolved = _resolve_profile(profile)
-    res = _run_vcctrl(args + _profile_flag(resolved))
-    res["out"] = out_path if os.path.exists(out_path) else None
-    return res
+    if n is None:
+        res, path = _take_shot(resolved)
+    else:
+        path = _scratch_path("shot", ".jpg")
+        res = _run_vcctrl(["shot", "--out", path, n] + _profile_flag(resolved))
+        path = path if os.path.exists(path) else None
+    res["out"] = path
+    return _with_image(res, path, image_max) if image else res
+
+
+@mcp.tool()
+def vcctrl_zoom(x: int, y: int, width: int, height: int,
+                camera: bool = False, profile: "str | None" = None,
+                image_max: int = IMAGE_MAX) -> dict:
+    """One region of the CURRENT screen in full capture detail, for BIOS
+    screens and small text. x, y, width and height are in pixels of the
+    picture vcctrl_shot or an input tool sent you (not of an earlier zoom);
+    if you asked for that picture with another image_max, pass the same one
+    here. camera=true zooms into the room camera's picture instead.
+
+    Takes a new picture first, so the screen may have changed since yours.
+    A small region is enlarged up to 4 times. `region` says what was cut out
+    after clipping to the picture, `out` is the whole frame's file."""
+    if camera:
+        res, path = _take_camera()
+    else:
+        res, path = _take_shot(_resolve_profile(profile))
+    res["out"] = path
+    if path is None:
+        return res
+    try:
+        from PIL import Image
+        im = Image.open(path).convert("RGB")
+    except Exception as exc:                    # noqa: BLE001
+        return {"ok": False, "out": path,
+                "error": "%s: %s" % (type(exc).__name__, exc)}
+    shown = _shown(im.size, image_max)
+    x0, y0 = max(0, x), max(0, y)
+    x1, y1 = min(shown[0], x + width), min(shown[1], y + height)
+    if x1 <= x0 or y1 <= y0:
+        return {"ok": False, "out": path,
+                "error": "the region is outside the picture, which is %d x %d"
+                         % shown}
+    fx, fy = im.size[0] / float(shown[0]), im.size[1] / float(shown[1])
+    box = (int(x0 * fx), int(y0 * fy),
+           min(im.size[0], int(-(-x1 * fx // 1))),
+           min(im.size[1], int(-(-y1 * fy // 1))))
+    cut = im.crop(box)
+    k = max(1, min(4, IMAGE_MAX // max(cut.size)))
+    if k > 1:
+        cut = cut.resize((cut.size[0] * k, cut.size[1] * k), Image.LANCZOS)
+    zoomed = _scratch_path("zoom", ".jpg")
+    cut.save(zoomed, "JPEG", quality=95, subsampling=0)
+    res["region"] = {"x": x0, "y": y0, "width": x1 - x0, "height": y1 - y0}
+    res["enlarged"] = k
+    # Full detail: a region bigger than the usual limit is not shrunk again.
+    return _with_image(res, zoomed, max(cut.size))
+
+
+@mcp.tool()
+def vcctrl_screen_text(profile: "str | None" = None) -> dict:
+    """The DOS text screen as exact characters, matched against the video
+    BIOS's own font (common/vcscreentext), not OCR. `lines` are the rows; a
+    character it is not sure of is U+FFFD, never a guess.
+
+    ok=false is a refusal, with `reason`: a graphics screen, a font that is
+    not in common/fonts (the reason then says to dump it), or no picture.
+    Never act on `lines` when ok is false. 80-column screens only; not the
+    room camera. Takes a second or more."""
+    res, path = _take_shot(_resolve_profile(profile))
+    res["out"] = path
+    if path is None:
+        res["ok"] = False
+        res.setdefault("reason", "no picture")
+        return res
+    try:
+        got = dict(_screentext().read_any(path))
+    except Exception as exc:                    # noqa: BLE001
+        return {"ok": False, "out": path, "lines": [],
+                "reason": "%s: %s" % (type(exc).__name__, exc)}
+    got.pop("text", None)       # the same lines, joined
+    got.update(out=path, settled=res.get("settled"), age_s=res.get("age_s"))
+    return got
 
 
 @mcp.tool()
@@ -758,9 +964,10 @@ def vcctrl_camera_state() -> dict:
 
 
 @mcp.tool()
-def vcctrl_camera_shot() -> dict:
-    """The single latest frame from the second camera, written to a local
-    file, or an explicit no-frame-yet. RAW, like vcctrl_frame/vcctrl_burst,
+def vcctrl_camera_shot(image: bool = True,
+                       image_max: int = IMAGE_MAX) -> dict:
+    """The single latest frame from the second camera, as a picture
+    (image=false: only the file), or an explicit no-frame-yet. RAW, like vcctrl_frame/vcctrl_burst,
     not judged like vcctrl_shot -- CameraCapability keeps no ring and makes
     no picture/no-lock judgement (a UVC webcam either delivers frames or
     the process exits, unlike the analog stick's "no data can be correct"
@@ -770,25 +977,24 @@ def vcctrl_camera_shot() -> dict:
     client-side only via CSS -- see vcctrl-camera skill); nothing here has
     ever rotated the bytes either way, so a frame's orientation always
     follows the physical mount directly."""
-    out_path = _scratch_path("camshot", ".jpg")
-    res = _run_vcctrl(["camera", "shot", "--out", out_path])
-    res["out"] = out_path if os.path.exists(out_path) else None
-    return res
+    res, res["out"] = _take_camera()
+    return _with_image(res, res["out"], image_max) if image else res
 
 
 @mcp.tool()
-def vcctrl_lastgood(profile: "str | None" = None) -> dict:
+def vcctrl_lastgood(profile: "str | None" = None, image: bool = True) -> dict:
     """The last frame that was positively picture, aged. Same two-valued
-    --out contract as vcctrl_shot."""
+    --out contract as vcctrl_shot, and the picture beside it."""
     out_path = _scratch_path("lastgood", ".jpg")
     resolved = _resolve_profile(profile)
     res = _run_vcctrl(["lastgood", "--out", out_path] + _profile_flag(resolved))
     res["out"] = out_path if os.path.exists(out_path) else None
-    return res
+    return _with_image(res, res["out"]) if image else res
 
 
 @mcp.tool()
-def vcctrl_frame(seq: int, profile: "str | None" = None) -> dict:
+def vcctrl_frame(seq: int, profile: "str | None" = None,
+                 image: bool = True) -> dict:
     """One RAW frame by sequence number (from vcctrl_timeline). RAW means
     the daemon passes no picture judgement on it -- use vcctrl_shot for a
     judged frame."""
@@ -796,7 +1002,7 @@ def vcctrl_frame(seq: int, profile: "str | None" = None) -> dict:
     resolved = _resolve_profile(profile)
     res = _run_vcctrl(["frame", seq, "--out", out_path] + _profile_flag(resolved))
     res["out"] = out_path if os.path.exists(out_path) else None
-    return res
+    return _with_image(res, res["out"]) if image else res
 
 
 # Diagnostic log for correlating vcctrl_burst calls against Anthropic-side
@@ -1091,48 +1297,55 @@ def vcctrl_lock_status(profile: "str | None" = None) -> dict:
 # ---- Phase 2: input tools, lock-gated ----------------------------------
 
 @mcp.tool()
-def vcctrl_key(keys: "list[str]", profile: "str | None" = None) -> dict:
+def vcctrl_key(keys: "list[str]", profile: "str | None" = None,
+               image: bool = True) -> dict:
     """Tap keys in sequence (e.g. ["enter"], ["esc","f1"]). Acquires the
     input lock first; refuses (does not force) if a human or peer holds
     it."""
-    return _gated_run(["key"] + list(keys), profile)
+    return _act(["key"] + list(keys), profile, image)
 
 
 @mcp.tool()
-def vcctrl_type(text: str, profile: "str | None" = None) -> dict:
+def vcctrl_type(text: str, profile: "str | None" = None,
+                image: bool = True) -> dict:
     """Type literal text, shifted characters handled."""
-    return _gated_run(["type", text], profile)
+    return _act(["type", text], profile, image)
 
 
 @mcp.tool()
-def vcctrl_hold(key: str, ms: int, profile: "str | None" = None) -> dict:
+def vcctrl_hold(key: str, ms: int, profile: "str | None" = None,
+                image: bool = True) -> dict:
     """Press, dwell ms, release -- the primitive gameplay/interactive
     testing needs; a keystroke with no duration cannot hold a direction."""
-    return _gated_run(["hold", key, ms], profile, timeout=ms / 1000.0 + 30)
+    return _act(["hold", key, ms], profile, image, timeout=ms / 1000.0 + 30)
 
 
 @mcp.tool()
-def vcctrl_keydown(key: str, profile: "str | None" = None) -> dict:
+def vcctrl_keydown(key: str, profile: "str | None" = None,
+                   image: bool = True) -> dict:
     """Press and hold, no release -- pair with vcctrl_keyup or
     vcctrl_release_all."""
-    return _gated_run(["keydown", key], profile)
+    return _act(["keydown", key], profile, image)
 
 
 @mcp.tool()
-def vcctrl_keyup(key: str, profile: "str | None" = None) -> dict:
+def vcctrl_keyup(key: str, profile: "str | None" = None,
+                 image: bool = True) -> dict:
     """Release a key held by vcctrl_keydown."""
-    return _gated_run(["keyup", key], profile)
+    return _act(["keyup", key], profile, image)
 
 
 @mcp.tool()
-def vcctrl_release_all(profile: "str | None" = None) -> dict:
+def vcctrl_release_all(profile: "str | None" = None,
+                       image: bool = True) -> dict:
     """Release every key currently held by vcctrl_keydown."""
-    return _gated_run(["release-all"], profile)
+    return _act(["release-all"], profile, image)
 
 
 @mcp.tool()
 def vcctrl_combo(keys: "list[str]", confirm: "str | None" = None,
-                 profile: "str | None" = None) -> dict:
+                 profile: "str | None" = None,
+                 image: bool = True) -> dict:
     """Chord (e.g. ["ctrl","alt","delete"]). Keys press modifiers-first
     regardless of the order given, release in reverse; the reply echoes the
     order actually sent.
@@ -1156,7 +1369,7 @@ def vcctrl_combo(keys: "list[str]", confirm: "str | None" = None,
                 "error": ("this combo matches the reboot chord -- pass "
                           "confirm=\"reboot\" to send it"),
                 "keys": list(keys)}
-    return _gated_run(["combo"] + list(keys), profile)
+    return _act(["combo"] + list(keys), profile, image)
 
 
 @mcp.tool()
@@ -1171,7 +1384,8 @@ def vcctrl_cursor(profile: "str | None" = None) -> dict:
 
 @mcp.tool()
 def vcctrl_mouse_goto(x: int, y: int, refine: bool = True,
-                      profile: "str | None" = None) -> dict:
+                      profile: "str | None" = None,
+                      image: bool = True) -> dict:
     """Put the pointer at NATIVE pixel (x, y) -- e.g. 0..511 x 0..341 on a
     Macintosh 512Ke. Parks in the top-left corner, makes one computed move,
     then (refine) finds the cursor and corrects once. Linear targets only:
@@ -1181,7 +1395,7 @@ def vcctrl_mouse_goto(x: int, y: int, refine: bool = True,
     args = ["mouse", "goto", x, y]
     if not refine:
         args.append("--no-refine")
-    return _gated_run(args, profile, timeout=30.0)
+    return _act(args, profile, image, timeout=30.0)
 
 
 @mcp.tool()
@@ -1233,12 +1447,13 @@ def vcctrl_share_list(profile: "str | None" = None) -> dict:
 
 @mcp.tool()
 def vcctrl_mouse_drag(x1: int, y1: int, x2: int, y2: int,
-                      profile: "str | None" = None) -> dict:
+                      profile: "str | None" = None,
+                      image: bool = True) -> dict:
     """A Finder drag in NATIVE px: goto (x1,y1), press, one computed move to
     (x2,y2), release -- copying an icon to a disk, or into the Trash (aim at
     the can's body). Do NOT use vcctrl_mouse_goto with the button held: it
     parks in the corner first. Check the result with vcctrl_shot."""
-    return _gated_run(["mouse", "drag", x1, y1, x2, y2], profile, timeout=40.0)
+    return _act(["mouse", "drag", x1, y1, x2, y2], profile, image, timeout=40.0)
 
 
 @mcp.tool()
@@ -1253,17 +1468,19 @@ def vcctrl_pointer_check(profile: "str | None" = None) -> dict:
 
 
 @mcp.tool()
-def vcctrl_mouse_move(dx: int, dy: int, profile: "str | None" = None) -> dict:
+def vcctrl_mouse_move(dx: int, dy: int, profile: "str | None" = None,
+                      image: bool = True) -> dict:
     """Relative move. PS/2 and ADB mice, and the hid-gadget backend, are all
     relative-only -- there is no absolute positioning; home the cursor by
     moving into a screen corner first if you need a known starting point.
     Movement is silently clamped at screen edges."""
-    return _gated_run(["mouse", "move", dx, dy], profile)
+    return _act(["mouse", "move", dx, dy], profile, image)
 
 
 @mcp.tool()
 def vcctrl_mouse_click(button: str = "left", reassert: bool = False,
-                       profile: "str | None" = None) -> dict:
+                       profile: "str | None" = None,
+                       image: bool = True) -> dict:
     """Click left, right, or middle. `reassert=True` follows each edge with
     a 1-count nudge right and back: the USB4VC board drops a PS/2 mouse
     packet with no retry when the target's 8042 inhibits the clock mid-byte,
@@ -1275,39 +1492,43 @@ def vcctrl_mouse_click(button: str = "left", reassert: bool = False,
     args = ["mouse", "click", button]
     if reassert:
         args.append("--reassert")
-    return _gated_run(args, profile)
+    return _act(args, profile, image)
 
 
 @mcp.tool()
-def vcctrl_mouse_down(button: str = "left", profile: "str | None" = None) -> dict:
+def vcctrl_mouse_down(button: str = "left", profile: "str | None" = None,
+                      image: bool = True) -> dict:
     """Press and hold a mouse button, for a drag. The matching
     vcctrl_mouse_up may never come from your side -- a disconnect (or the
     web KVM releasing capture) still releases it, the same guarantee
     release_all already gives a key left down by vcctrl_keydown."""
-    return _gated_run(["mouse", "down", button], profile)
+    return _act(["mouse", "down", button], profile, image)
 
 
 @mcp.tool()
-def vcctrl_mouse_up(button: str = "left", profile: "str | None" = None) -> dict:
+def vcctrl_mouse_up(button: str = "left", profile: "str | None" = None,
+                    image: bool = True) -> dict:
     """Release a mouse button held by vcctrl_mouse_down."""
-    return _gated_run(["mouse", "up", button], profile)
+    return _act(["mouse", "up", button], profile, image)
 
 
 @mcp.tool()
-def vcctrl_mouse_release_all(profile: "str | None" = None) -> dict:
+def vcctrl_mouse_release_all(profile: "str | None" = None,
+                             image: bool = True) -> dict:
     """Release every mouse button vcctrl_mouse_down left held. Separate
     from vcctrl_release_all (the keyboard's own version): a viewer can hold
     keyboard and mouse capture independently, and giving up one must not
     silently drop whatever the other is mid-operation on."""
-    return _gated_run(["mouse", "release-all"], profile)
+    return _act(["mouse", "release-all"], profile, image)
 
 
 @mcp.tool()
-def vcctrl_mouse_wheel(dy: int, profile: "str | None" = None) -> dict:
+def vcctrl_mouse_wheel(dy: int, profile: "str | None" = None,
+                       image: bool = True) -> dict:
     """Scroll. Confirmed live 2026-09-02 over the hid-gadget backend (a
     terminal window on modernpc visibly scrolled). Unmeasured on PS/2 --
     see docs/MOUSE.md sec 7 -- whether it reaches DOS at all."""
-    return _gated_run(["mouse", "wheel", dy], profile)
+    return _act(["mouse", "wheel", dy], profile, image)
 
 
 @mcp.tool()
@@ -1379,6 +1600,55 @@ def vcctrl_lock_release(profile: "str | None" = None) -> dict:
     resolved = _resolve_profile(profile)
     _get_lock(resolved).release()
     return {"ok": True, "owner": None, "profile": resolved or "default"}
+
+
+# ---- USB disk images (docs/MSD.md) -------------------------------------
+# For a target on a USB cable (hdmi-usb), not the DOS machine: there every one
+# of these answers "not configured on this rig".
+
+@mcp.tool()
+def vcctrl_msd_status(profile: "str | None" = None) -> dict:
+    """Which disk image the target sees as a USB drive right now, if any."""
+    return _run_vcctrl_p(["msd", "status"], profile)
+
+
+@mcp.tool()
+def vcctrl_msd_list(profile: "str | None" = None) -> dict:
+    """The disk images on the daemon host that vcctrl_msd_mount can take, with
+    size and kind, and the free space there."""
+    return _run_vcctrl_p(["msd", "list"], profile)
+
+
+@mcp.tool()
+def vcctrl_msd_mount(image_name: str, mode: "str | None" = None,
+                     read_only: bool = False, confirm: "str | None" = None,
+                     profile: "str | None" = None) -> dict:
+    """Show the target a disk image as a USB drive (mode "drive", writable
+    unless read_only) or CD (mode "cdrom", read-only; the default for an
+    .iso). Replaces whatever is mounted now. Requires confirm="mount".
+    `why: host_busy` means the target still has the old one open: eject it
+    over there first, nothing is forced."""
+    if confirm != "mount":
+        return {"ok": False, "error": 'the target sees a drive appear or '
+                'change -- pass confirm="mount"'}
+    if mode is None:
+        mode = "cdrom" if image_name.lower().endswith(".iso") else "drive"
+    if mode not in ("drive", "cdrom"):
+        return {"ok": False, "error": 'mode must be "drive" or "cdrom"'}
+    return _run_vcctrl_p(["msd", "mount", image_name, mode]
+                         + (["--ro"] if read_only else []), profile)
+
+
+@mcp.tool()
+def vcctrl_msd_eject(confirm: "str | None" = None,
+                     profile: "str | None" = None) -> dict:
+    """Take the USB drive's medium out. Requires confirm="eject": what the
+    target has not written yet is lost, so eject it over there first.
+    `why: host_busy` means it still holds the drive; nothing is forced."""
+    if confirm != "eject":
+        return {"ok": False, "error": 'the target loses the drive -- pass '
+                'confirm="eject"'}
+    return _run_vcctrl_p(["msd", "eject"], profile)
 
 
 # ---- Phase 3: power tools ----------------------------------------------

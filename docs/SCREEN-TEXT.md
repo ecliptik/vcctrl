@@ -48,8 +48,11 @@ read exactly.
   case), every font in `common/fonts/` is tried, and the first that reads
   every inked cell wins. A font that isn't the card's own leaves the glyphs
   it draws differently unread, so it can't win by mistake.
+- `vcctrl_screen_text`: the same read as an MCP tool, refusals and UNSURE cells
+  included.
 - `tools/fontdump/FONTDUMP.COM`: run on the target to dump the installed
   card's font.
 
-The reader needs numpy and PIL on the client (the control host); the daemon
-host needs neither.
+The reader needs numpy and PIL where it runs: on the control host, or in the
+MCP server's own venv on the daemon host (`vcctrl_screen_text`,
+`MCP-SERVER.md`). `vcctrld` itself never loads it.

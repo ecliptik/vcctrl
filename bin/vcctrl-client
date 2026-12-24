@@ -237,6 +237,11 @@ USAGE = """usage: vcctrl <command> [args]
                             AudioCapability._spectrum in daemon/vcctrld.py)
   powerlog [n]              append-only record of every mains action taken
   shot [--out F] [n]        one selected frame, or an explicit "no picture"
+       [--settle S [--lead S]]
+                            wait until the picture stands still, S seconds at
+                            most (`settled` says whether it did), and take
+                            only frames from after the call. --lead: just
+                            after a key, nothing counts as still before this
   lastgood [--out F]        the last frame that was positively picture, aged
                             --out is two-valued ON PURPOSE: either F is this
                             run's frame and the status is 0, or F does not
@@ -1649,7 +1654,18 @@ def main(argv):
     elif cmd == "framestats":
         req = {"cmd": "framestats", "n": int(rest[0]) if rest else 90}
     elif cmd == "shot":
-        req = {"cmd": "shot", "n": int(rest[0]) if rest else 16}
+        req = {"cmd": "shot"}
+        rest = list(rest)
+        for flag, key in (("--settle", "settle_s"), ("--lead", "lead_s")):
+            if flag in rest:
+                i = rest.index(flag)
+                try:
+                    req[key] = float(rest[i + 1])
+                except (IndexError, ValueError):
+                    sys.stderr.write("shot %s needs seconds\n" % flag)
+                    return 3
+                del rest[i:i + 2]
+        req["n"] = int(rest[0]) if rest else 16
     elif cmd == "lastgood":
         req = {"cmd": "lastgood"}
     elif cmd == "audio":

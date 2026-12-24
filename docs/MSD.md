@@ -72,6 +72,10 @@ capture-length menu already follows.
     msd stage <path> [name]   chunked upload into the library
     msd build <source_dir> <name> [fat|iso] [--label L]
 
+Over MCP: `vcctrl_msd_status`, `vcctrl_msd_list`, `vcctrl_msd_mount`
+(`confirm="mount"`) and `vcctrl_msd_eject` (`confirm="eject"`). Uploading and
+building images stay with the CLI and the browser.
+
 `cdrom` defaults read-only; `drive` defaults writable — override either way
 with `--ro`. Mounting always detaches first, then sets `cdrom`/`ro`, then
 attaches the new file — the kernel's mass-storage function refuses a

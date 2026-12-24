@@ -2406,6 +2406,15 @@ GATED_COMMANDS = frozenset([
     "cursor", "pointer_check", "mouse_goto", "mouse_drag", "mouse_px",
 ])
 
+# An agent's input waits this long after a person's last key or click in the
+# web KVM: a hand on the mouse goes first, lock or no lock. Agents are the
+# callers whose name starts with "mcp:"; the harness takes the lock for a whole
+# run and is not held back. Letting go of something is always allowed, or the
+# wait would leave a key stuck down.
+HUMAN_FIRST_S = 3.0
+LETTING_GO = frozenset(["keyup", "release_all", "mouse_up",
+                        "mouse_release_all"])
+
 # Power ACTIONS that change the target's state. Gated like input, because
 # cutting mains under a running cell destroys it exactly as surely as typing
 # into it -- and until now the most destructive control on the rig was the one
@@ -4692,6 +4701,15 @@ class VideoCapability(Capability):
     # the answer is the same honest "no picture", with the wait named.
     SHOT_RETRY_S = float(CFG.default("capabilities.video.settings.shot_retry_s", 0))
     BLANK_REASON = "the stick is emitting a blank"
+    # `shot` with settle_s: the picture counts as standing still when nothing
+    # but a cursor changed for STILL_S. Judged on 1/8-scale frames, where a
+    # blinking text cursor is one or two pixels and a line of text is dozens.
+    # Measured 2026-12-24 on ten room-camera frames of a still DOS screen: no
+    # pixel moved by more than 6. Not yet measured on the VGA stick.
+    STILL_S = 0.25
+    STILL_LEVEL = 8
+    STILL_PIXELS = 2
+    SETTLE_MAX_S = 10.0
 
     def __init__(self, devs, bus=None):
         Capability.__init__(self, devs)
@@ -5933,6 +5951,65 @@ class VideoCapability(Capability):
             self._decoded("is_picture", exc, frame=frame)
             return False
 
+    def _settle(self, limit_s, lead_s):
+        """Wait until the picture stands still, `limit_s` at most.
+
+        Returns (frames, still, waited). The frames are those of the still
+        stretch, or the last STILL_S when it never stood still (a game). They
+        never reach back before the wait, and that is why this lives here and
+        not in a caller that polls `shot`: _select takes the BRIGHTEST recent
+        frame, and just after a CLS that is the screen from before it.
+
+        `lead_s` is for a caller that has just sent a key: the screen stands
+        still then too, because nothing has happened yet.
+        """
+        t0 = time.time()
+        end = t0 + limit_s
+        begin = t0 + min(lead_s, limit_s)
+        anchor, since, seen, still = None, None, None, False
+        while not still:
+            now = time.time()
+            new = self._recent(1)
+            if new and new[-1][0] >= begin and new[-1][1] != seen:
+                t, seen, frame = new[-1]
+                small = self._small(frame)
+                if small is None:           # blank or undecodable: no picture
+                    anchor = None           # to stand still
+                elif anchor is None or self._changed(anchor, small):
+                    anchor, since = small, t
+                still = anchor is not None and t - since >= self.STILL_S
+            with self.lock:
+                dead = self.state == "unavailable"
+            if still or dead or now >= end:
+                break
+            time.sleep(0.02)
+        start = since if still else max(begin, end - self.STILL_S)
+        items = [it for it in self._recent(self.FRESH_FRAMES)
+                 if it[0] >= start]
+        return items, still, round(time.time() - t0, 2)
+
+    def _small(self, frame):
+        """The frame at 1/8 scale in grey, or None if it shows nothing."""
+        try:
+            from PIL import Image
+            im = Image.open(io.BytesIO(frame))
+            im.draft("L", (im.size[0] // 8, im.size[1] // 8))
+            g = im.convert("L")
+            lo, hi = g.getextrema()
+            self._decoded("settle")
+            return g if hi - lo >= self.MIN_RANGE else None
+        except Exception as exc:
+            self._decoded("settle", exc, frame=frame)
+            return None
+
+    def _changed(self, a, b):
+        """Did more than a cursor change between two 1/8-scale frames?"""
+        from PIL import ImageChops
+        if a.size != b.size:
+            return True
+        hist = ImageChops.difference(a, b).histogram()
+        return sum(hist[self.STILL_LEVEL + 1:]) > self.STILL_PIXELS
+
     def _shot(self, req):
         """One frame, selected -- or an explicit "no picture". The default API.
 
@@ -5942,17 +6019,29 @@ class VideoCapability(Capability):
         refuses to start on a null for that reason.
         """
         import base64
-        items = self._recent(int(req.get("n", 16)))
+        settle, extra = None, {}
+        if req.get("settle_s") is not None:
+            settle = min(max(float(req["settle_s"]), 0.0), self.SETTLE_MAX_S)
+            items, still, took = self._settle(
+                settle, max(float(req.get("lead_s") or 0.0), 0.0))
+            # `settled` false is not a fault: a game never stands still.
+            extra = {"settled": still, "settle_waited_s": took}
+        else:
+            items = self._recent(int(req.get("n", 16)))
         with self.lock:
             state = self.state
         if not items:
-            return {"ok": True, "picture": False, "state": state,
-                    "reason": "no frames in the ring"}
+            return dict({"ok": True, "picture": False, "state": state,
+                         "reason": ("no frames in the ring" if settle is None
+                                    else "no new frame while waiting")},
+                        **extra)
         best, mean, live = self._select(items)
         waited = 0.0
         # Only a blank is worth waiting out: a stick that has no signal, or a
         # decode that failed, will not be cured by waiting.
-        if best is None and self.SHOT_RETRY_S > 0 and self.BLANK_REASON in str(live):
+        # With settle_s the caller set the limit, and the wait is over.
+        if (best is None and settle is None and self.SHOT_RETRY_S > 0
+                and self.BLANK_REASON in str(live)):
             t0 = time.time()
             while best is None and time.time() - t0 < self.SHOT_RETRY_S:
                 time.sleep(0.5)
@@ -5962,8 +6051,8 @@ class VideoCapability(Capability):
             waited = round(time.time() - t0, 1)
         if best is None:
             # `live` carries the actual reason in this branch.
-            out = {"ok": True, "picture": False, "state": state,
-                   "reason": live, "considered": len(items)}
+            out = dict({"ok": True, "picture": False, "state": state,
+                        "reason": live, "considered": len(items)}, **extra)
             if waited:
                 out["reason"] = "%s (still blank after waiting %.1f s)" % (live, waited)
                 out["waited_s"] = waited
@@ -5971,11 +6060,11 @@ class VideoCapability(Capability):
         t, frame = best
         with self.lock:
             self.last_good = (t, frame, mean)
-        return {"ok": True, "picture": True, "state": state,
-                "mean": mean, "t": t, "age_s": round(time.time() - t, 3),
-                "considered": len(items), "live": live,
-                "bytes": len(frame),
-                "jpeg": base64.b64encode(frame).decode()}
+        return dict({"ok": True, "picture": True, "state": state,
+                     "mean": mean, "t": t, "age_s": round(time.time() - t, 3),
+                     "considered": len(items), "live": live,
+                     "bytes": len(frame),
+                     "jpeg": base64.b64encode(frame).decode()}, **extra)
 
     def _lastgood(self, req):
         """The last frame that was positively picture, with its age.
@@ -14250,6 +14339,7 @@ class Registry(object):
         self.bus.input_log = self.input_log
         self.activity = Activity()
         self.arbiter = Arbiter(self.bus)
+        self.human_t = 0.0          # the last input from a web KVM page
         self.caps = {}
         self.failed = {}
         # THE THIRD STATE. A capability whose backend is `none` is NOT failed
@@ -14384,11 +14474,38 @@ class Registry(object):
                             % (name, CFG.source or "vcctrl.yaml")}
         return fn
 
+    def _human_first(self, cmd, who):
+        """Seconds an agent's input still has to wait, 0 if it may go. Also
+        notes a person's input when it sees some.
+
+        The `why` set on refused input is NOT CLOSED: `human_first` is this
+        wait, with `retry_after_s`; a held lock has no `why` but `locked_by`.
+        """
+        if cmd not in GATED_COMMANDS:
+            return 0
+        now = time.time()
+        if who == "browser":
+            self.human_t = now
+        elif str(who or "").startswith("mcp:") and cmd not in LETTING_GO:
+            return round(max(0.0, self.human_t + HUMAN_FIRST_S - now), 1)
+        return 0
+
     def dispatch(self, cmd, req):
         route = self.routes.get(cmd)
         if route is None:
             return None
         _name, fn = route
+
+        wait_s = self._human_first(cmd, req.get("as"))
+        if wait_s:
+            self.bus.publish("input.refused", _input=True, cmd=cmd,
+                             locked_by="browser", by=req.get("as"))
+            return {"ok": False, "why": "human_first",
+                    "retry_after_s": wait_s,
+                    "error": "somebody is using the keyboard or mouse in the "
+                             "web KVM; agent input waits %.0f s after their "
+                             "last input. Nothing was sent, try again in "
+                             "%.1f s" % (HUMAN_FIRST_S, wait_s)}
 
         # Gating and event publishing are central rather than per-capability,
         # so a new capability cannot forget either. A capability that wants to

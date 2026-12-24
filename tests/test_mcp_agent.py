@@ -368,7 +368,7 @@ def test_gated_run_releases_the_lock_after_one_action_by_default():
     calls = []
     mod._run_vcctrl = _fake_vcctrl_for_lock(calls, mod.OWNER)
 
-    mod.vcctrl_key(keys=["enter"])
+    mod.vcctrl_key(keys=["enter"], image=False)
     check("the lock was acquired for this call",
           any(c[:2] == ["lock", "acquire"] for c in calls), calls)
     check("and released again right after, as the LAST call made",
@@ -408,7 +408,7 @@ def test_sticky_lock_survives_across_gated_calls_until_released():
           calls and calls[-1][:2] == ["lock", "release"], calls)
 
     calls.clear()
-    mod.vcctrl_key(keys=["enter"])
+    mod.vcctrl_key(keys=["enter"], image=False)
     check("sticky is cleared -- the next gated call acquires and releases "
           "again on its own",
           any(c[:2] == ["lock", "acquire"] for c in calls)
@@ -569,6 +569,248 @@ def test_harness_workflow_tools_are_absent_in_daemon_mode():
               not hasattr(mod, name), name)
 
 
+def _venv_python():
+    """agent/.venv of this checkout or, in a worktree, of the main one."""
+    import subprocess
+    roots = [os.path.join(HERE, os.pardir)]
+    git = subprocess.run(["git", "-C", HERE, "rev-parse", "--git-common-dir"],
+                         capture_output=True, text=True).stdout.strip()
+    if git:
+        roots.append(os.path.join(os.path.abspath(os.path.join(HERE, git)),
+                                  os.pardir))
+    for root in roots:
+        py = os.path.join(root, "agent", ".venv", "bin", "python3")
+        if os.path.exists(py) and subprocess.run(
+                [py, "-c", "import mcp, PIL, numpy"],
+                capture_output=True).returncode == 0:
+            return py
+    return None
+
+
+_FRAME = []
+
+
+def _dos_frame():
+    """A 640x480 DOS text screen as the capture would deliver it."""
+    if not _FRAME:
+        core = sys.modules.get("test_core")
+        if core is None:
+            sys.path.insert(0, HERE)
+            import test_core as core
+        _FRAME.append(core._render_text(core._load_screentext(), [
+            "C:\\>DIR /W", "FIND.EXE  COMMAND.COM  0O8B1lI", "C:\\>"]))
+    return _FRAME[0]
+
+
+def _live(role, steps, **fake):
+    """Call the REAL server through the real MCP client, over a fake vcctrl
+    (tests/fake_vcctrl.py). [(name, args)] -> ([(json, image size)], argvs)."""
+    import json
+    import subprocess
+    py = _venv_python()
+    if py is None:
+        return None, None
+    with tempfile.TemporaryDirectory() as tmp:
+        log = os.path.join(tmp, "argv.jsonl")
+        with open(os.path.join(tmp, "frame.jpg"), "wb") as f:
+            f.write(_dos_frame())
+        env = dict(os.environ, VCCTRL_MCP_ROLE=role, TMPDIR=tmp,
+                   VCCTRL_MCP_BIN=os.path.join(HERE, "fake_vcctrl.py"),
+                   FAKE_LOG=log, FAKE_FRAME=os.path.join(tmp, "frame.jpg"),
+                   **fake)
+        p = subprocess.run([py, os.path.join(HERE, "mcp_client.py"),
+                            json.dumps(steps)], env=env, capture_output=True,
+                           text=True, timeout=120)
+        assert p.returncode == 0, p.stderr
+        with open(log) as f:
+            argvs = [json.loads(line) for line in f]
+        return json.loads(p.stdout), argvs
+
+
+def test_input_answers_with_a_picture_in_both_modes():
+    """The owner's wish of 2026-12-24, after JetKVM: an input tool shows what
+    it did. Through the real mcp package, because what counts is what a client
+    gets, not what the function returns."""
+    print("\npictures over the real MCP library")
+    for role in ("control", "daemon"):
+        got, argvs = _live(role, [
+            ["vcctrl_key", {"keys": ["enter"]}],
+            ["vcctrl_key", {"keys": ["enter"], "image": False}],
+            ["vcctrl_shot", {}],
+            ["vcctrl_shot", {"image": False}],
+            ["vcctrl_shot", {"n": 4}],
+            ["vcctrl_shot", {"image_max": 320}]])
+        if got is None:
+            print("  SKIP  no agent/.venv with mcp, pillow and numpy")
+            return
+        key, bare, shot, noimg, fast, small = got
+        check("%s: a key's answer has the screen beside it" % role,
+              key["size"] == [640, 480] and key["json"]["ok"] is True
+              and key["json"]["screen"]["picture"] is True
+              and key["json"]["screen"]["image"]["capture_width"] == 640, key)
+        check("%s: image=false sends the key and looks at nothing" % role,
+              bare["size"] is None and "screen" not in bare["json"], bare)
+        i = [a[0] for a in argvs].index("shot")
+        check("%s: the picture is taken after the lock is back" % role,
+              argvs[i - 1][:2] == ["lock", "release"], argvs[:i + 1])
+        check("%s: it waits for a still screen, and gives the key time" % role,
+              argvs[i][3:] == ["--settle", "1.2", "--lead", "0.3"], argvs[i])
+        check("%s: shot has the picture and keeps its file path" % role,
+              shot["size"] == [640, 480] and shot["json"]["out"], shot)
+        check("%s: shot without the picture still names the file" % role,
+              noimg["size"] is None and noimg["json"]["out"], noimg)
+        check("%s: shot with n judges at once, as before" % role,
+              fast["size"] and ["4"] == argvs[-2][3:], argvs[-2])
+        check("%s: a smaller picture on request, and it says so" % role,
+              small["size"] == [320, 240]
+              and small["json"]["image"] == {
+                  "width": 320, "height": 240,
+                  "capture_width": 640, "capture_height": 480}, small)
+
+
+def test_no_picture_stays_no_picture():
+    print("\nno picture, refused input, capture stick gone")
+    got, argvs = _live("daemon", [["vcctrl_shot", {}],
+                                  ["vcctrl_key", {"keys": ["a"]}],
+                                  ["vcctrl_zoom", {"x": 0, "y": 0, "width": 9,
+                                                   "height": 9}],
+                                  ["vcctrl_screen_text", {}]], FAKE_NOPIC="live")
+    if got is None:
+        print("  SKIP  no agent/.venv with mcp, pillow and numpy")
+        return
+    shot, key, zoom, text = got
+    check("shot: the verdict and its reason, no image, no path",
+          shot["size"] is None and shot["json"]["picture"] is False
+          and shot["json"]["reason"] and shot["json"]["out"] is None, shot)
+    check("key: it was sent, and the screen says why there is none",
+          key["size"] is None and key["json"]["ok"] is True
+          and key["json"]["screen"]["picture"] is False, key)
+    check("a blank screen is not replaced by the room camera",
+          not any(a[0] == "camera" for a in argvs), argvs)
+    check("zoom passes the verdict on", zoom["json"]["picture"] is False, zoom)
+    check("screen_text refuses", text["json"]["ok"] is False
+          and text["json"]["reason"], text)
+
+    got, _ = _live("daemon", [["vcctrl_key", {"keys": ["a"]}]],
+                   FAKE_NOPIC="unavailable")
+    check("with the capture stick gone the room camera is shown, and named",
+          got[0]["size"] == [640, 480]
+          and "room camera" in got[0]["json"]["screen"]["image_from"]
+          and got[0]["json"]["screen"]["picture"] is False, got)
+
+    got, argvs = _live("control", [["vcctrl_key", {"keys": ["a"]}]],
+                       FAKE_LOCKED="1")
+    check("a held lock: the refusal as it is, no key, no picture",
+          got[0]["json"]["ok"] is False
+          and "locked by" in got[0]["json"]["error"]
+          and [a[0] for a in argvs] == ["lock"], (got, argvs))
+
+
+def test_zoom_uses_the_pixels_of_the_picture_sent():
+    print("\nzoom")
+    got, _ = _live("control", [
+        ["vcctrl_shot", {}],
+        ["vcctrl_zoom", {"x": 512, "y": 288, "width": 256, "height": 72}],
+        ["vcctrl_zoom", {"x": 1000, "y": 560, "width": 500, "height": 500}],
+        ["vcctrl_zoom", {"x": 1024, "y": 0, "width": 5, "height": 5}],
+        ["vcctrl_zoom", {"x": 0, "y": 0, "width": 1024, "height": 576}],
+        ["vcctrl_zoom", {"x": 240, "y": 135, "width": 48, "height": 27,
+                         "image_max": 480}],
+        ["vcctrl_zoom", {"x": 0, "y": 0, "width": 64, "height": 48,
+                         "camera": True}]], FAKE_WIDE="1")
+    if got is None:
+        print("  SKIP  no agent/.venv with mcp, pillow and numpy")
+        return
+    shot, part, corner, out, whole, other, cam = got
+    # The fake's wide frame is black with a white right lower quarter, so the
+    # middle of the capture is where it turns white.
+    check("a 1920x1080 capture is sent at 1024x576", shot["size"] == [1024, 576],
+          shot)
+    check("the region comes in capture pixels, enlarged",
+          part["size"] == [960, 270] and part["json"]["enlarged"] == 2, part)
+    check("and it is the right one: white from its first pixel",
+          part["first"] > 200, part)
+    check("clipped to the picture, and it says to what",
+          corner["json"]["region"] == {"x": 1000, "y": 560, "width": 24,
+                                       "height": 16}, corner)
+    check("outside: an error that names the picture's size",
+          out["json"]["ok"] is False and "1024 x 576" in out["json"]["error"],
+          out)
+    check("the whole picture comes in full detail", whole["size"] == [1920, 1080],
+          whole)
+    check("another image_max, the same spot", other["first"] > 200
+          and other["size"] == [768, 432], other)
+    check("the room camera can be zoomed too", cam["size"] == [256, 192], cam)
+
+
+def test_screen_text_passes_the_reader_on():
+    print("\nscreen text")
+    got, _ = _live("daemon", [["vcctrl_screen_text", {}]])
+    if got is None:
+        print("  SKIP  no agent/.venv with mcp, pillow and numpy")
+        return
+    j = got[0]["json"]
+    check("a DOS screen reads exactly", j["ok"] is True and j["score"] == 1.0
+          and j["lines"][1] == "FIND.EXE  COMMAND.COM  0O8B1lI", j)
+    check("no picture with it, but the file's path",
+          got[0]["size"] is None and j["out"], got)
+    got, _ = _live("daemon", [["vcctrl_screen_text", {}]], FAKE_WIDE="1")
+    check("a screen that is not text is a refusal with a reason",
+          got[0]["json"]["ok"] is False and got[0]["json"]["reason"], got)
+
+
+def test_msd_tools_want_a_named_confirm():
+    print("\nUSB disk images")
+    mod = _load_agent(role="daemon")
+    calls = []
+    mod._run_vcctrl = lambda args, timeout=60.0: (
+        calls.append(list(args)), {"ok": False, "why": "not_configured"})[1]
+    for call in (lambda: mod.vcctrl_msd_mount("a.img"),
+                 lambda: mod.vcctrl_msd_mount("a.img", confirm="eject"),
+                 lambda: mod.vcctrl_msd_mount("a.img", mode="zip",
+                                              confirm="mount"),
+                 lambda: mod.vcctrl_msd_eject()):
+        res = call()
+        check("refused, nothing sent", res["ok"] is False and not calls, calls)
+    mod.vcctrl_msd_status()
+    mod.vcctrl_msd_list()
+    mod.vcctrl_msd_mount("a.img", read_only=True, confirm="mount",
+                         profile="modernpc")
+    mod.vcctrl_msd_mount("b.ISO", confirm="mount")
+    res = mod.vcctrl_msd_eject(confirm="eject")
+    check("each is the CLI's own verb", calls == [
+        ["msd", "status"], ["msd", "list"],
+        ["msd", "mount", "a.img", "drive", "--ro", "--profile", "modernpc"],
+        ["msd", "mount", "b.ISO", "cdrom"], ["msd", "eject"]], calls)
+    check("and its refusal comes back as it is",
+          res == {"ok": False, "why": "not_configured"}, res)
+
+
+def test_old_after_pictures_are_deleted():
+    """Every key leaves a file nobody asked for; in daemon mode that is the
+    Pi's /tmp."""
+    print("\nafter-pictures are kept to the last few")
+    mod = _load_agent(role="daemon")
+    mod.KEEP_AFTER = 3
+    mod._gated_run = lambda *a, **k: {"ok": True}
+    made = []
+
+    def shot(resolved, hint="shot", lead_s=0.0):
+        path = mod._scratch_path(hint, ".jpg")
+        with open(path, "wb") as f:
+            f.write(b"not a jpeg")
+        made.append(path)
+        return {"ok": True, "picture": True}, path
+    mod._take_shot = shot
+    for _ in range(5):
+        res = mod.vcctrl_key(["a"])
+    check("the last three are there, the first two gone",
+          [os.path.exists(p) for p in made] == [False, False, True, True, True],
+          made)
+    check("a picture that cannot be read is an error beside the result",
+          res["ok"] is True and res["screen"]["image_error"], res)
+
+
 if __name__ == "__main__":
     test_the_three_file_transfer_tools_release_the_lock_before_launching()
     test_the_three_harness_launchers_release_the_lock_before_launching()
@@ -587,5 +829,11 @@ if __name__ == "__main__":
     test_lock_acquire_refuses_while_a_file_transfer_job_is_running()
     test_lock_acquire_succeeds_when_nothing_is_running()
     test_harness_workflow_tools_are_absent_in_daemon_mode()
+    test_input_answers_with_a_picture_in_both_modes()
+    test_no_picture_stays_no_picture()
+    test_zoom_uses_the_pixels_of_the_picture_sent()
+    test_screen_text_passes_the_reader_on()
+    test_msd_tools_want_a_named_confirm()
+    test_old_after_pictures_are_deleted()
     print("\n%s" % ("ALL PASS" if not FAILURES
                     else "FAILED: %s" % ", ".join(FAILURES)))

@@ -28,8 +28,8 @@ frame reads every inked cell exactly. The capture itself was sharp: blurring the
 analog path" lowered every exact match and made I/l and F/P near-ties.
 
 Needs numpy and PIL. It runs on the client (the control host), where
-tesseract runs today; the daemon host has no numpy and never needs this.
-Without numpy, read() says so and a caller falls back to OCR.
+tesseract runs today, and in the MCP server's venv on the daemon host;
+vcctrld itself never loads it. Without numpy, read() says so and a caller falls back to OCR.
 
 Reads: 80-column screens of 8x16 cells -- mode 12h (80x30 at 640x480, this
 rig's console) and mode 03h at 720x400 (9-dot cells) or scaled to 640.

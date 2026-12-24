@@ -32,6 +32,12 @@ install_mcp() {
   sudo mkdir -p "$PREFIX/agent"
   sudo install -m 0755 "$SRC/agent/vcctrl_mcp.py" "$PREFIX/agent/vcctrl_mcp.py"
   sudo install -m 0644 "$SRC/agent/requirements.txt" "$PREFIX/agent/requirements.txt"
+  # The screen reader and its fonts, for vcctrl_screen_text: vcscreentext.py
+  # looks for fonts/ beside itself. Only the MCP server's venv has numpy;
+  # vcctrld never imports this.
+  sudo install -m 0644 -T "$SRC/common/vcscreentext.py" "$PREFIX/vcscreentext.py"
+  sudo mkdir -p "$PREFIX/fonts"
+  sudo install -m 0644 "$SRC"/common/fonts/*.bin "$PREFIX/fonts/"
 
   mcp_ready=0
   if [ -x "$PREFIX/agent/.venv/bin/python3" ] || \

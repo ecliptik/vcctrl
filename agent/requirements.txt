@@ -11,3 +11,7 @@
 # 2.x (mcp.server.mcpserver.MCPServer). agent/vcctrl_mcp.py targets the 2.x
 # shape; pin below 2 only if you have a reason to run the older API.
 mcp>=2.0
+# The picture in a tool's answer, and vcctrl_zoom.
+pillow>=11
+# vcctrl_screen_text (common/vcscreentext.py). Loaded on its first call.
+numpy>=2

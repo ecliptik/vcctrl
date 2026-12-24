@@ -2690,6 +2690,147 @@ def test_shot_can_wait_out_a_blank():
           r["picture"] is False and time.time() - t0 < 1, r)
 
 
+def test_shot_settles_on_a_still_screen():
+    """`shot --settle`: the picture after a key. It waits until nothing but a
+    cursor changes, never longer than the limit, and never hands back a frame
+    from before the call: _select takes the brightest, which just after a CLS
+    is the old screen."""
+    print("\nshot, settled")
+    import io
+    import threading
+    from PIL import Image
+
+    def jpeg(rows, cursor=False, level=20):
+        im = Image.new("L", (640, 480), level)
+        for r in range(rows):
+            im.paste(200, (0, r * 16 + 2, 400, r * 16 + 12))
+        if cursor:
+            im.paste(200, (0, rows * 16 + 13, 8, rows * 16 + 15))
+        b = io.BytesIO()
+        im.save(b, "JPEG", quality=90)
+        return b.getvalue()
+
+    def rows(im):
+        g = Image.open(io.BytesIO(im)).convert("L")
+        return sum(g.getpixel((100, r * 16 + 7)) > 100 for r in range(30))
+
+    def run(show, req, state="live"):
+        """Feed 30 frames a second of show(seconds since the call)."""
+        import base64
+        c = vcctrld.VideoCapability(None, vcctrld.Bus())
+        c.ANALOG = False
+        c.state = state
+        c.SHOT_RETRY_S = 5              # must not add to the caller's limit
+        now = time.time()
+        c.ring.extend([(now - 0.2, 1, jpeg(25)), (now - 0.1, 2, jpeg(25))])
+        stop = threading.Event()
+
+        def feed():
+            seq = 3
+            while not stop.is_set():
+                f = show(time.time() - now)
+                if f:
+                    c.ring.append((time.time(), seq, f))
+                    seq += 1
+                time.sleep(1 / 30.0)
+        th = threading.Thread(target=feed)
+        th.start()
+        t0 = time.time()
+        try:
+            r = c._shot(dict(req))
+        finally:
+            took = time.time() - t0
+            stop.set()
+            th.join()
+        return r, took, (rows(base64.b64decode(r["jpeg"]))
+                         if r.get("jpeg") else None)
+    pages = {n: jpeg(n) for n in range(30)}
+    cur = jpeg(3, cursor=True)
+    blank = jpeg(0)
+    key = {"settle_s": 1.2, "lead_s": 0.3}
+
+    r, took, n = run(lambda t: pages[1] if t > 0.1 else pages[25], key)
+    check("after CLS the new screen, not the brighter old one",
+          r["picture"] and r["settled"] and n == 1, (r.get("settled"), n))
+    check("and well before the limit", took < 0.95, took)
+    r, took, n = run(lambda t: pages[min(29, int(t * 20))]
+                     if t < 0.7 else pages[14], key)
+    check("a listing is waited for until it stops",
+          r["settled"] and n == 14 and took > 0.7, (r["settled"], n, took))
+    r, took, n = run(lambda t: cur if int(t * 8) % 2 else pages[3], key)
+    check("a blinking cursor is a still screen", r["settled"] and n == 3, r)
+    r, took, n = run(lambda t: pages[int(t * 30) % 30], key)
+    check("a game never stands still: a picture all the same, at the limit",
+          r["picture"] and r["settled"] is False and 1.1 < took < 1.8,
+          (r["picture"], r["settled"], took))
+    r, took, n = run(lambda t: blank if t < 0.6 else pages[2], key)
+    check("a blank on the way is not taken for a still screen",
+          r["settled"] and n == 2, (r["settled"], n))
+    r, took, n = run(lambda t: blank, key)
+    check("a blank to the end is no picture, at the limit and not after",
+          r["picture"] is False and r["settled"] is False and took < 1.8,
+          (r, took))
+    r, took, n = run(lambda t: None, key)
+    check("no new frame is no picture, never the old one",
+          r["picture"] is False and "no new frame" in r["reason"], r)
+    r, took, n = run(lambda t: None, key, state="unavailable")
+    check("a capture stick that is gone is not waited for",
+          r["picture"] is False and took < 0.3, took)
+    r, took, n = run(lambda t: None, {})
+    check("without settle_s nothing changed: the last frames, at once",
+          r["picture"] and "settled" not in r and n == 25 and took < 0.3, took)
+
+
+def test_an_agent_waits_for_a_person_at_the_web_kvm():
+    """A person's hand on the mouse goes first, for HUMAN_FIRST_S after it."""
+    print("\nagent input waits for a person")
+    reg = vcctrld.Registry(make_devices())
+    sent = []
+    for cmd in ("key", "keyup", "mouse_move"):
+        reg.routes[cmd] = ("input", lambda req: (sent.append(req["as"]),
+                                                 {"ok": True})[1])
+
+    def send(cmd, who):
+        return reg.dispatch(cmd, {"cmd": cmd, "as": who})
+    check("nobody at the page: the agent types",
+          send("key", "mcp:host:1")["ok"] is True)
+    send("mouse_move", "browser")
+    r = send("key", "mcp:host:1")
+    check("right after a person's mouse: refused, with when to come back",
+          r["ok"] is False and r["why"] == "human_first"
+          and 0 < r["retry_after_s"] <= vcctrld.HUMAN_FIRST_S, r)
+    check("nothing was sent for it", sent == ["mcp:host:1", "browser"], sent)
+    check("a held key can still be let go",
+          send("keyup", "mcp:host:1")["ok"] is True)
+    check("the harness is not held back", send("key", "vcctrl-cell")["ok"])
+    check("the person is not either", send("key", "browser")["ok"])
+    reg.human_t -= vcctrld.HUMAN_FIRST_S
+    check("after the wait the agent types again",
+          send("key", "mcp:host:1")["ok"] is True)
+    reg.dispatch("shot", {"cmd": "shot", "as": "browser"})
+    check("a page that only looks holds nobody back",
+          send("key", "mcp:host:1")["ok"] is True)
+
+
+def test_client_shot_settle_flags():
+    """`vcctrl shot [N] --settle S --lead S`, and N where it was."""
+    print("\nclient: shot --settle")
+    cli = _load("bin/vcctrl-client", "client_settle_t")
+    asked = []
+    cli.call = lambda req, *a, **k: (asked.append(req), {"ok": True})[1]
+    for argv in (["shot"], ["shot", "4"],
+                 ["shot", "--settle", "1.2", "--lead", "0.3"],
+                 ["shot", "4", "--settle", "2"]):
+        cli.main(argv)
+    got = [{k: v for k, v in q.items() if k in ("n", "settle_s", "lead_s")}
+           for q in asked]
+    check("the request says it", got == [
+        {"n": 16}, {"n": 4}, {"settle_s": 1.2, "lead_s": 0.3, "n": 16},
+        {"settle_s": 2.0, "n": 4}], got)
+    check("a flag without seconds is a usage error",
+          cli.main(["shot", "--settle"]) == 3)
+
+
 def test_classic_mac_helper_reads_a_menu():
     """tools/classic-mac.py finds the inverted menu row from the menu's left
     margin, not from average brightness (a row of black text on white and an
