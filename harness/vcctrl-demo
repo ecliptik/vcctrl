@@ -37,6 +37,10 @@ TO STOP IT FROM OUTSIDE: Ctrl-C (or kill) this runner, which lets the keyboard
 go, then `vcctrl-boot PGSB` if DOS is at its prompt, else `vcctrl combo ctrl alt
 delete`. A game that has taken the keyboard ignores that; then `vcctrl power off`.
 
+`send` refuses if less than 200 MB would stay free on C:, or if nobody has read
+the free space in the last half hour. Delete C:\\DEMO the same day, once
+DEMO.LOG is fetched.
+
 Every card, skip and end is a line in C:\\XFER\\OUT\\DEMO.LOG on the target.
 
 Exit: 0 played to the end (a skipped scene is in the log), 1 stopped, 2 refused.
@@ -46,6 +50,7 @@ import argparse
 import csv
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -89,6 +94,8 @@ CARD_S = 8              # dos/democard.c's CARD_S
 GAP_S = 5               # loading the card twice and the mode changes, a guess
 RESTART_S = 100         # Ctrl-Alt-Del to a proven profile
 LIMIT_S = 15 * 60       # lab, 2026-12-23: at most 15 minutes in one go
+KEEP_FREE = 200 * 10 ** 6   # on C: after any kit; lab, 2026-12-23
+FRESH_S = 30 * 60
 WIDTH = 39              # 40 columns, one of margin
 DOS_LINE = 126
 FIRST_CARD = 0.02       # the big letters change far more of the photograph
@@ -269,6 +276,23 @@ def show(plan):
 
 # ---- the machine ------------------------------------------------------------
 
+def no_room(listing, size):
+    """Why the demo must not go over, or "". From the last DIR of the card,
+    and only a fresh one: whoever sent something since made it wrong."""
+    m = re.search(r"([\d,]+) bytes free",
+                  (listing.get("listing") or {}).get("raw") or "")
+    age = listing.get("age_s")
+    if not m or age is None or age > FRESH_S:
+        return ("no reading of the free space from the last %d minutes; "
+                "`vcctrl file-refresh --return` gets one (two restarts)"
+                % (FRESH_S // 60))
+    left = int(m.group(1).replace(",", "")) - size
+    if left < KEEP_FREE:
+        return "%d MB would stay free on C:, %d have to" % (
+            left // 10 ** 6, KEEP_FREE // 10 ** 6)
+    return ""
+
+
 def send(outdir):
     """Stage the files and send them to C:\\DEMO. Exit code."""
     names = sorted(n for n in os.listdir(outdir)
@@ -282,6 +306,13 @@ def send(outdir):
     others = vc_json("file-queue", "list").get("queue")
     if others != []:
         print("REFUSED: somebody else's files are staged: %s" % others)
+        return 2
+    # Every file takes whole 32 KB clusters.
+    why = no_room(vc_json("file-list"), sum(
+        -(-os.path.getsize(os.path.join(outdir, n)) // 32768) * 32768
+        for n in names))
+    if why:
+        print("REFUSED: " + why)
         return 2
     for n in names:
         vc("stage-file", os.path.join(outdir, n), n)

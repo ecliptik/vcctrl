@@ -321,7 +321,21 @@ the file. Three on 2026-12-22 are unexplained: the command was typed whole and
 the Gateway never logged in to the FTP server. A fourth was our own
 `vcctrl-boot --check`, typed into the running transfer; it now refuses then.
 
-### A demo for somebody who only watches
+### Anything that goes on the Gateway's card
+
+Rule from lab, 2026-12-23, after C: had run down to 7 MB:
+
+1. **Read the free space first.** If less than 200 MB would remain, the kit
+   doesn't go. `vcctrl-demo send` refuses by itself.
+2. **One folder per kit**, named in the request. After the run: fetch the logs,
+   compare them, delete that folder **the same day**. Game data is used from the
+   one folder on the card, not copied again.
+3. **After each card evening** a full image on the control host.
+4. **A start counts only** with `Pentium 80 MHz` in the BIOS line (with the
+   OverDrive), about 29 W, and two keyboard light changes
+   (`lab/CARD-RESCUE.md`). Then DOSKUTSU's check run `ck`, only then measuring.
+
+## A demo for somebody who only watches
 
 `harness/vcctrl-demo` plays a list of scenes. Before each one a card fills the
 monitor for 8 seconds: the four-letter ID, the game, and the CPU, video card and

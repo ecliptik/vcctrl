@@ -18344,6 +18344,17 @@ def test_demo_checks_its_list_and_stops_at_the_first_wrong_thing():
     check("a long note takes the second row",
           len(two["note"]) <= 39 and two["note2"].endswith("BEEPS"), two)
 
+    def card(free, age=60):
+        return {"age_s": age, "listing": {"raw": "   27 file(s)   30,465 "
+                "bytes\r\n      %s bytes free\r\n" % free}}
+    check("a demo that leaves 200 MB free may go",
+          demo.no_room(card("201,000,000"), 10 ** 6) == "")
+    check("one that leaves less is refused",
+          "199 MB" in demo.no_room(card("201,000,000"), 2 * 10 ** 6))
+    check("an old reading or none is not trusted",
+          all("no reading" in demo.no_room(x, 0) for x in (
+              card("900,000,000", 7200), card("900,000,000", None), {})))
+
     plan = demo.plan_of(good)
     check("neighbours of one profile are one part",
           [(p["profile"], p["ids"]) for p in plan["parts"]]
