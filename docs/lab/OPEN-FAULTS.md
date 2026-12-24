@@ -1207,9 +1207,10 @@ right. The chip is an nwX287 replacement about a year old (owner, 2026-12-21).
 every register, 4096 of 4096 reads, date 1980-01-01; MEM gives 65,345K extended.
 `C:\RTCLOG` by hand at 18:45:44: all right, `D=80`. Again a few seconds later:
 silent, 4096 of 4096. So it comes and goes on a running machine, all or nothing,
-and keeps its contents: a contact in socket U60, or the chip, not the battery.
+and keeps its contents: too little voltage at the chip, a contact in socket U60,
+or the chip itself, not the battery.
 The BIOS line of that start was `CPU = ??? ??? MHz`. What it may have to do with
-the starts that stop in BIOS: `CPU-DIAGNOSIS.md`, step 0.
+the starts that stop in BIOS: `CPU-DIAGNOSIS.md`, steps 0a and 0b.
 
 **Every start is now logged** (2026-12-21): `C:\RTCLOG.COM` (`dos/rtclog.asm`),
 first line of `AUTOEXEC.BAT`, adds a line to `C:\XFER\OUT\RTC.LOG`. `D=80`

@@ -23,8 +23,8 @@ management memory, 6Ch the shadow message. Keyboard and disk come later.
 
 **First suspect: the clock chip in socket U60**, which holds the BIOS's cache and
 memory settings. On a start that reached DOS at 18:41 it went silent, came back
-and went silent again within seconds. That it causes the stop is not proven. Then
-the OverDrive, its contact, its voltage; then the board. Steps:
+and went silent again within seconds. That it causes the stop is not proven, and the
+5 volts it gets are to be measured first. Then the OverDrive, its contact, its voltage; then the board. Steps:
 `CPU-DIAGNOSIS.md`.
 
 **Year 1980 or more than 48 MB of memory: run nothing big**, switch off. DOS then

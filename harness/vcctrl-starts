@@ -2,6 +2,7 @@
 """One cold start of the Gateway, recorded and judged. Switches the plug.
 
     vcctrl-starts one --out DIR --n 1 [--card vcctrl]
+    vcctrl-starts chip --out DIR --n 1     # at C:\\>: ten minutes, 120 readings
     vcctrl-starts off [--card vcctrl]
 
 lab's start test after the bad starts of 2026-12-23. Hold rig.gateway2000
@@ -18,6 +19,12 @@ picture alone is no fault either: the monitor may be off.
 
 A good start leaves the machine on, at C:\\>, with the clock chip's line of this
 start on the screen and in the last picture. `off` before the next one.
+
+`chip` reads the clock chip every five seconds on the running machine and counts
+how often it was silent (FF everywhere), with the plug's watts beside it in
+DIR/chipN.tsv. It uses C:\\RTCLOG.COM and Phil's CHOICE, both on the card, and
+adds 120 lines to C:\\XFER\\OUT\\RTC.LOG. The counts are on the screen, before and
+after, for the camera: silent, then answered.
 
 DIR/starts.tsv gets one line per start. --card writes one board line for each
 switching. Exit: 0 good, 1 bad and switched off, 2 refused, nothing switched.
@@ -170,6 +177,53 @@ def one(out, n, card):
     return 0
 
 
+BAT = "C:\\XFER\\RW.BAT"
+LOG = "C:\\XFER\\OUT\\RTC.LOG"
+CHIP_LINES = (
+    "ECHO @C:\\RTCLOG.COM > " + BAT,
+    "ECHO @C:\\UTILS\\PHILS\\CHOICE /C:YN /T:N,5 >> " + BAT)
+CHIP_RUN = ("FOR %A IN (" + " ".join("1234567890" * 4) + ") DO CALL " + BAT)
+COUNTS = ('FIND /C "ff=1000" ' + LOG, 'FIND /C "ff=0000" ' + LOG)
+CHIP_S = 260                # 40 readings, 5 s and the slow screen
+
+
+def chip(out, n):
+    """Ten minutes of readings. The person counts from the two pictures."""
+    if plug()[0] is not True:
+        print("REFUSED: the plug is not on")
+        return 2
+    os.makedirs(out, exist_ok=True)
+    os.environ["VCCTRL_SHOTS"] = out
+
+    def say(line, wait):
+        vc("type", line + "\n")
+        time.sleep(wait)
+    say("CLS", 2)
+    for line in CHIP_LINES:
+        say(line, 4)
+    for line in COUNTS:
+        say(line, 8)
+    before = grab_camera("chip%d-before" % n)
+    with open(os.path.join(out, "chip%d.tsv" % n), "w") as f:
+        for _ in range(3):
+            say("CLS", 2)
+            say(CHIP_RUN, 0)
+            end = time.time() + CHIP_S
+            while time.time() < end:
+                f.write("%s\t%s\n" % (time.strftime("%T"), plug()[1]))
+                f.flush()
+                time.sleep(5)
+            grab_camera("chip%d-%s" % (n, time.strftime("%H%M%S")))
+    say("CLS", 2)
+    for line in COUNTS:
+        say(line, 8)
+    after = grab_camera("chip%d-after" % n)
+    say("DEL " + BAT, 3)
+    print("COUNT from the pictures, silent then answered:\n  %s\n  %s"
+          % (before, after))
+    return 0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -177,12 +231,17 @@ def main(argv=None):
     p.add_argument("--out", required=True)
     p.add_argument("--n", type=int, required=True)
     p.add_argument("--card", default="")
+    p = sub.add_parser("chip")
+    p.add_argument("--out", required=True)
+    p.add_argument("--n", type=int, required=True)
     p = sub.add_parser("off")
     p.add_argument("--card", default="")
     a = ap.parse_args(argv)
     set_lock_owner("vcctrl-starts")
     if a.cmd == "off":
         return 0 if off(a.card, "between start tests") else 1
+    if a.cmd == "chip":
+        return chip(a.out, a.n)
     return one(a.out, a.n, a.card)
 
 

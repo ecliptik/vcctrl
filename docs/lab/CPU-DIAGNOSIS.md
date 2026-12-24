@@ -7,13 +7,43 @@ Written 2026-12-23. What is known is in `CARD-RESCUE.md`: some starts stop after
 their sources are in `CPU-SWAP-DX266.md`. One change at a time, ten starts after
 each, or nobody knows what helped.
 
-## Step 0: the clock chip, before any processor work
+## Step 0a: measure the 5 volts, moving nothing
+
+The Gateway's own supply is replaced: a **PicoRC and an ATX4VC** (owner,
+2026-12-22), fed by a 12 V brick (`FINDINGS.md`). Only the owner, with a multimeter on
+DC volts, at a free drive plug. Touch only the plug's contacts; two probes must
+never touch each other. **Never open the brick.**
+
+| Between | Right | Wrong |
+|---|---|---|
+| red and black | 4.75 to 5.25 V | below 4.75 V |
+| yellow and black | 11.4 to 12.6 V | below 11.4 V |
+
+1. Machine at `C:\>`: read both for a minute. Does the number move?
+2. During a start: watch red and black from power-on until `C:\>`, above all
+   when the memory count ends. If the meter has MIN, use it.
+3. **Too low, or it dips:** the supply or its plugs. Power cord out, then press
+   home: the brick's round plug, everything on the PicoRC and the ATX4VC, and the
+   power plugs on the board.
+   Measure again. Still low: another 12 V brick first.
+4. **Good:** a meter is too slow for short dips, so this lowers the suspicion and
+   does not end it. Go on with step 0b.
+
+## Step 0b: the clock chip, before any processor work
 
 Found 2026-12-23 at 18:45, on the running machine: the clock chip in socket
 **U60** (nwX287, about a year old) was silent, answered rightly a few seconds
 later, and was silent again. All or nothing, with its contents and its battery
-good. So it is the contact in the socket, or the chip. In that start the BIOS
-showed `???`, DOS had the year 1980 and 65,345K instead of 48 MB.
+good. In that start the BIOS showed `???`, DOS had the year 1980 and 65,345K
+instead of 48 MB. Three things can do that, and none is proven:
+
+- **5 volts too low at the chip.** Such chips switch themselves off below about
+  4.2 V and keep their contents. Datasheet of the BQ3285, which the nwX287 uses:
+  4.0 to 4.35 V, typically 4.17 V; it stays off for up to 0.2 s after that. This
+  alone would explain the hang in the game too.
+- a bad contact in socket U60;
+- the module itself. Its pin 1 chooses the bus type, and its maker warns that some
+  boards leave that pin open. Ours has worked for a year, so it is unlikely.
 
 The BIOS keeps its cache and memory settings in this chip, and stops where it
 applies them. That a silent chip causes the stop is a guess, but a cheap one to
@@ -26,7 +56,10 @@ test:
    hole) and into the socket. Back in the same way round, pressed home evenly.
 4. Cord in, ten starts. **Good means: ten starts, and no silent chip in any of
    their lines in `C:\XFER\OUT\RTC.LOG`** (`D=80`, `ff=0000`).
-5. Silent again: a new module, or its socket. Only then the steps below.
+5. Faster than ten starts: `harness/vcctrl-starts chip` reads the chip 120 times
+   in thirteen minutes on the running machine and gives a number to compare
+   before and after each repair.
+6. Silent again: a new module, or its socket. Only then the steps below.
 
 ## Step 1: the OverDrive out, look, back in
 

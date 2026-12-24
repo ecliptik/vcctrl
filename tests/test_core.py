@@ -18931,3 +18931,27 @@ def test_starts_judges_one_start_and_switches_a_bad_one_off():
         rc, did, _ = run(before=before)
         check("refused with the plug at %s" % (before,),
               rc == 2 and did == [], (rc, did))
+
+    # The clock chip's ten minutes: 120 readings, lines DOS can take.
+    did = []
+    st.vc = lambda *a, **k: did.append(a[1].rstrip("\n"))
+    st.plug = lambda: (True, 28600)
+    st.time = type("T", (), {
+        "clock": 0.0, "time": staticmethod(lambda: st.time.clock),
+        "sleep": staticmethod(lambda s: setattr(
+            st.time, "clock", st.time.clock + max(s, 0.1))),
+        "strftime": staticmethod(lambda *a: "12:00:00")})
+    with tempfile.TemporaryDirectory() as t, \
+            contextlib.redirect_stdout(io.StringIO()):
+        rc = st.chip(t, 1)
+    loops = [x for x in did if x.startswith("FOR ")]
+    check("three rounds of forty readings", rc == 0 and len(loops) == 3
+          and all(len(x[x.index("(") + 1:x.index(")")].split()) == 40
+                  for x in loops), did)
+    check("no typed line is longer than COMMAND.COM takes",
+          max(map(len, did)) <= 126, max(map(len, did)))
+    check("the batch it wrote is deleted", did[-1] == "DEL " + st.BAT, did[-1])
+    did[:] = []
+    st.plug = lambda: (False, 0)
+    with contextlib.redirect_stdout(io.StringIO()):
+        check("refused with the plug off", st.chip("x", 1) == 2 and not did)
