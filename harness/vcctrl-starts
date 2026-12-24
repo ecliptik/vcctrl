@@ -137,13 +137,16 @@ def one(out, n, card):
     watts = seen[-1][1]
     why = judge(lights, watts, need)
     if not why:
-        # Only this start's hour: the whole file takes minutes to scroll by.
-        vc("type", 'CLS\n')
+        # The clock chip's line, by the minute: the date in it is 1980 when
+        # the chip was silent, and the whole file takes minutes to scroll by.
+        # AUTOEXEC writes it about 4 s before the second light.
+        vc("type", "CLS\n")
         time.sleep(2)
-        vc("type", 'FIND /I "%s" C:\\XFER\\OUT\\RTC.LOG\n'
-           % time.strftime("dos=%Y-%m-%d %H:",
-                           time.localtime(t0 + BIOS_S[1])))
-        time.sleep(8)
+        at = t0 + lights[-1] - 4
+        for when in sorted({int(at - 20) // 60, int(at + 20) // 60}):
+            vc("type", 'FIND " %s" C:\\XFER\\OUT\\RTC.LOG\n'
+               % time.strftime("%H:%M", time.localtime(when * 60)))
+            time.sleep(8)
         grab_camera("start%d-clock" % n)
     with open(os.path.join(out, "starts.tsv"), "a") as f:
         f.write("\t".join((
@@ -161,6 +164,8 @@ def one(out, n, card):
         return 1
     print("GOOD start %d, C:\\> after %.0f s."
           % (n, lights[need - 1]))
+    print("READ the clock's line in start%d-clock-camera.jpg: FFFF and a date of "
+          "1980 mean that the chip was silent. Run nothing big then." % n)
     print("The BIOS line is in one of:\n  " + "\n  ".join(bios or ["NONE"]))
     return 0
 

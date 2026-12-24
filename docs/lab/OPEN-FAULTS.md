@@ -1203,6 +1203,14 @@ and one before 2026-11-12, when `C:\UV.TXT` was written, dated 01-01-80 5:26p. A
 off is not enough to cause it: after 6 hours off on 2026-12-16 the date was
 right. The chip is an nwX287 replacement about a year old (owner, 2026-12-21).
 
+**2026-12-23, caught in the act.** On the start of 18:40:57 RTC.LOG says FF in
+every register, 4096 of 4096 reads, date 1980-01-01; MEM gives 65,345K extended.
+`C:\RTCLOG` by hand at 18:45:44: all right, `D=80`. Again a few seconds later:
+silent, 4096 of 4096. So it comes and goes on a running machine, all or nothing,
+and keeps its contents: a contact in socket U60, or the chip, not the battery.
+The BIOS line of that start was `CPU = ??? ??? MHz`. What it may have to do with
+the starts that stop in BIOS: `CPU-DIAGNOSIS.md`, step 0.
+
 **Every start is now logged** (2026-12-21): `C:\RTCLOG.COM` (`dos/rtclog.asm`),
 first line of `AUTOEXEC.BAT`, adds a line to `C:\XFER\OUT\RTC.LOG`. `D=80`
 is a good battery and `D=00` a bad one; `D=FF` or a non-zero `ff=` is a chip

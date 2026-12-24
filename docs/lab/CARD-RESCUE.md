@@ -21,10 +21,16 @@ Every bad start stops after `Extended RAM Passed` and before
 66h advanced cache registers, **68h enable external and CPU caches**, 69h system
 management memory, 6Ch the shadow message. Keyboard and disk come later.
 
-Suspects, none proven: the OverDrive, its contact in the socket, its voltage;
-then the board. The strongest test is another processor in the same socket.
+**First suspect: the clock chip in socket U60**, which holds the BIOS's cache and
+memory settings. On a start that reached DOS at 18:41 it went silent, came back
+and went silent again within seconds. That it causes the stop is not proven. Then
+the OverDrive, its contact, its voltage; then the board. Steps:
+`CPU-DIAGNOSIS.md`.
 
-**How often** (24 power-ons since 12-16, from the plug's log and the keyboard
+**Year 1980 or more than 48 MB of memory: run nothing big**, switch off. DOS then
+hands out memory that is not there, and rubbish could reach the card.
+
+**How often** (24 power-ons from 12-16 to 12-23 18:04, from the plug's log and the keyboard
 lights): 0 of 5 bad before 12-21 13:23, 1 of 11 until the hang on 12-23 15:14, at
 least 4 of 8 after it. The time without power makes no difference: good after
 23 seconds and after 4.6 days, bad after 1, 11 and 13 minutes.

@@ -7,6 +7,27 @@ Written 2026-12-23. What is known is in `CARD-RESCUE.md`: some starts stop after
 their sources are in `CPU-SWAP-DX266.md`. One change at a time, ten starts after
 each, or nobody knows what helped.
 
+## Step 0: the clock chip, before any processor work
+
+Found 2026-12-23 at 18:45, on the running machine: the clock chip in socket
+**U60** (nwX287, about a year old) was silent, answered rightly a few seconds
+later, and was silent again. All or nothing, with its contents and its battery
+good. So it is the contact in the socket, or the chip. In that start the BIOS
+showed `???`, DOS had the year 1980 and 65,345K instead of 48 MB.
+
+The BIOS keeps its cache and memory settings in this chip, and stops where it
+applies them. That a silent chip causes the stop is a guess, but a cheap one to
+test:
+
+1. Only the owner, before the case is opened: photograph every page of BIOS
+   setup, changing nothing. The recorded values are in the g2k README.
+2. **Power cord out.** Photograph how the chip sits, where its notch or dot is.
+3. Lift it out evenly at both ends. Look at the legs (bent, dark, one beside its
+   hole) and into the socket. Back in the same way round, pressed home evenly.
+4. Cord in, ten starts. **Good means: ten starts, and no silent chip in any of
+   their lines in `C:\XFER\OUT\RTC.LOG`** (`D=80`, `ff=0000`).
+5. Silent again: a new module, or its socket. Only then the steps below.
+
 ## Step 1: the OverDrive out, look, back in
 
 1. Our side: `C:\>`, off through the retroplug, 0 mW, the hold released.
