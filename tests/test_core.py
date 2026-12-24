@@ -18818,3 +18818,54 @@ def test_stage_file_never_takes_a_flag_as_the_name():
     body = src_mcp.split("def vcctrl_stage_file", 1)[1].split("@mcp.tool", 1)[0]
     check("MCP: --replace is added before the path",
           body.index('args.append("--replace")') < body.index("args.append(path)"))
+
+
+def test_gateway_emu_reads_the_image_and_keeps_nothing():
+    """harness/gateway-emu starts a copy: a wrong image is refused, the image
+    stays as it was, the working copy goes away."""
+    print("\ngateway-emu")
+    import hashlib
+    import subprocess
+    import tempfile
+    tool = os.path.join(os.path.dirname(os.path.dirname(
+        os.path.abspath(__file__))), "harness", "gateway-emu")
+    with tempfile.TemporaryDirectory() as t:
+        bins, work = os.path.join(t, "bin"), os.path.join(t, "work")
+        os.mkdir(bins)
+        os.mkdir(work)
+        # The emulator writes into its copy; df says how much room there is.
+        for name, text in (
+                ("dosbox-x", 'c=$(sed -n \'s/^imgmount 2 "\\([^"]*\\)".*/\\1/p\' '
+                             '"$2"); cp "$2" "$SEEN"; echo changed >> "$c"'),
+                ("df", 'echo head; echo "x 1 1 ${ROOM:-9000000000} 1% /"'),
+                ("mtype", "exit 1"), ("mcopy", "exit 1")):
+            with open(os.path.join(bins, name), "w") as f:
+                f.write("#!/bin/bash\n%s\n" % text)
+            os.chmod(os.path.join(bins, name), 0o755)
+        img, seen = os.path.join(t, "card.img"), os.path.join(t, "seen")
+        data = b"card" * 5000
+        with open(img, "wb") as f:
+            f.write(data)
+
+        def run(**more):
+            env = dict(os.environ, GATEWAY_EMU_DIR=work, SEEN=seen, **more)
+            env["PATH"] = bins + os.pathsep + env["PATH"]
+            return subprocess.run([tool, img, "--profile", "ask"], env=env,
+                                  capture_output=True, text=True, timeout=60)
+        r = run()
+        check("no checksum beside the image: refused", r.returncode == 2, r)
+        with open(img + ".sha256", "w") as f:
+            f.write("0" * 64 + "  card.img\n")
+        r = run()
+        check("another image than the checksum's: refused",
+              r.returncode == 2 and "not the one" in r.stderr, r)
+        with open(img + ".sha256", "w") as f:
+            f.write(hashlib.sha256(data).hexdigest() + "  card.img\n")
+        r = run(ROOM="4000000000")
+        check("too little room: refused", r.returncode == 2, r)
+        check("nothing was started for a refusal", not os.path.exists(seen))
+        r = run()
+        check("the right image runs, booted with 64 heads",
+              r.returncode == 0 and "512,63,64,977" in open(seen).read(), r)
+        check("the image is as it was", open(img, "rb").read() == data)
+        check("nothing is left behind", os.listdir(work) == [])

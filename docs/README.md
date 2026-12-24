@@ -154,6 +154,9 @@ the checks with the reading to expect on each chip, and what changes for runs.
 how a bad one does (BIOS line, watts, keyboard lights), what the owner looks at
 inside, how to take a full copy of the CF card, and what a new card must be.
 
+**`CARD-EMULATOR.md`** — the card's image started in DOSBox-X on a throwaway
+copy: how, what it is good for, and what it says nothing about.
+
 **`ROUND-TELEMETRY.md`** — what a Gateway round can record while the VGA
 capture stick is dead: each source's rate and blind spots, and how to run a
 cell on the room camera (`--witness camera`).
