@@ -18913,7 +18913,7 @@ def test_starts_judges_one_start_and_switches_a_bad_one_off():
     st = _load("harness/vcctrl-starts", "starts_t")
 
     def run(lights=(20, 32), watts=29300, before=(False, 0), obeys=True,
-            stood=(0, 1, 1)):
+            stood=(0, 1, 1), **how):
         """Exit code and what was switched or typed."""
         clock, plug, did = [1000.0], {"on": before[0], "mw": before[1]}, []
 
@@ -18938,7 +18938,7 @@ def test_starts_judges_one_start_and_switches_a_bad_one_off():
             "localtime": staticmethod(lambda *a: None)})
         with tempfile.TemporaryDirectory() as t, \
                 contextlib.redirect_stdout(io.StringIO()):
-            return st.one(t, 1, ""), did, clock[0]
+            return st.one(t, 1, "", **how), did, clock[0]
 
     rc, did, end = run()
     check("a good start stays on and shows the clock's line",
@@ -18956,6 +18956,10 @@ def test_starts_judges_one_start_and_switches_a_bad_one_off():
         rc, did, _ = run(**how)
         check("%s: off, one start only, nothing typed" % name,
               rc == 1 and did == ["power on", "power off"], (rc, did))
+    check("with cards out few watts and one light are a good start",
+          run(watts=22000, lights=(20,), lights_only=True)[0] == 0)
+    check("but no light is a bad one there too",
+          run(lights=(), lights_only=True)[1] == ["power on", "power off"])
     rc, did, _ = run(obeys=False)
     check("a plug that does not go on is switched off",
           rc == 1 and did == ["power on", "power off"], (rc, did))

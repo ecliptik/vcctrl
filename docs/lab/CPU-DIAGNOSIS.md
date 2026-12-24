@@ -5,7 +5,9 @@
 Written 2026-12-23. What is known is in `CARD-RESCUE.md`: some starts stop after
 `Extended RAM Passed`, where the BIOS switches the caches on. The jumpers and
 their sources are in `CPU-SWAP-DX266.md`. One change at a time, ten starts after
-each, or nobody knows what helped.
+each in the end (five are enough to see whether a step helps), or nobody knows
+what helped. The order, by cost: 5 volts, clamps, clock chip, least load, cache
+setting, OverDrive, brick, 486.
 
 ## Step 0a: measure the 5 volts, moving nothing
 
@@ -78,7 +80,47 @@ test:
    before and after each repair.
 6. Silent again: a new module, or its socket. Only then the steps below.
 
-## Step 1: the OverDrive out, look, back in
+## Step 1: the least load
+
+Costs nothing and changes no setting. **Power cord out before every plug or card.**
+
+| Stays | Out |
+|---|---|
+| video card and monitor, all memory, processor and its fan, case fans | PicoGUS |
+| keyboard connection (the usb4vc board) | network card |
+| CF adapter with its cable and its power | power plugs of the CD-ROM and the Gotek |
+
+1. Photograph the cards and cables. Take out what is in the right column, and
+   nothing else.
+2. Five starts: `harness/vcctrl-starts one ... --lights-only`. The machine draws
+   less now, so the watt limit would call every good start bad.
+3. **A missing card is not a fault.** The start menu still picks PGSB, and
+   `PGUSINIT` then complains or waits, because the PicoGUS is out. The BIOS part,
+   which is what we count, is over by then: the first change of the lights is
+   enough. To work at `C:\>`, pick entry 6, CLEAN.
+4. Everything back in before the next step.
+
+**Better** means five good ones in a row: at the present rate (6 of 11 bad) that
+happens by luck twice in a hundred. One bad in five happens by luck about once in
+eight and proves nothing. Better here points at the supply and its wires, or at one
+of the parts taken out: put them back one at a time, five starts each.
+
+## Step 2: External Cache to Disabled
+
+The BIOS stops where it switches the caches on. **Only the owner's own hand; no
+agent opens setup.**
+
+1. Everything from step 1 is back in. Photograph every setup page.
+2. `External Cache: Disabled`, nothing else. Save.
+3. Five starts. After them look into setup again: does it still say Disabled? If
+   the clock chip was silent, the setting may not have been read or kept, and then
+   the test says nothing.
+4. **Five good:** the board's cache, or its sockets (last section). It may stay
+   Disabled; a sweep in May found no working second-level cache anyway, so little
+   speed should be lost. That is a guess until measured.
+5. **No better:** back to `Enabled, 20ns, Write Back` before the next step.
+
+## Step 3: the OverDrive out, look, back in
 
 1. Our side: `C:\>`, off through the retroplug, 0 mW, the hold released.
 2. **Pull the power cord.** Touch bare metal of the case. Wait until the
@@ -97,23 +139,28 @@ test:
 6. Ten starts: `harness/vcctrl-starts one`, about 35 minutes. Watch the fan at
    the first one.
 
-## Step 2: the 486DX2-66 in its place
+## Step 4: another 12 V brick
 
-Only if step 1 did not settle it. As step 1, and:
+Earlier, if a meter shows a dip or a brick is at hand. Same voltage, same plug and
+polarity, at least the same amperes, all read from the labels of both. Five starts.
+
+## Step 5: the 486DX2-66 in its place
+
+Only if nothing before settled it. As step 3, and:
 
 - **J22 to 3-4, J19 to 2-3.** Nothing else moves. **Leave J23 (voltage) alone.**
 - Its own heatsink and fan. The fan goes on J36 only if its label shows the same
   voltage as the OverDrive's. **If it does not turn, off at once.**
 - Ten starts again. The watt limits were measured on the OverDrive; the DX2-66
   drew about 30 W working, and nobody knows what it draws standing. So here the
-  lights decide.
+  lights decide: `--lights-only`.
 
 ## What the results mean
 
 | Step | Ten good | A bad one |
 |---|---|---|
-| 1, OverDrive back in | probably the contact, see below | go to step 2 |
-| 2, DX2-66 | the OverDrive, or how it sits. Put it back: bad again means the chip | board, supply or RAM, not the processor |
+| 3, OverDrive back in | probably the contact, see below | go to step 4 |
+| 5, DX2-66 | the OverDrive, or how it sits. Put it back: bad again means the chip | board, supply or RAM, not the processor |
 
 **How sure ten good starts are** (worked out): since the hang about every second
 start was bad; at that rate ten good in a row happen once in a thousand. Before
@@ -128,5 +175,4 @@ Back` (April 2026). A speed sweep of May 2026 saw **no working second-level
 cache**: 64, 256 and 512 KB all ran at the speed of main memory. So the sockets
 may be empty, and nobody has written down having looked.
 
-**Only by the owner's own hand, as an option:** `External Cache: Disabled` in
-setup, ten starts, then back to `Enabled`. No agent opens setup.
+Switching it off in setup is step 2.

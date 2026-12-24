@@ -77,11 +77,13 @@ def light_changes(since):
     return [e["t"] for e in got if e["t"] > since], 1 if stood else 2
 
 
-def judge(lights, watts, need=2):
+def judge(lights, watts, need=2, lights_only=False):
     """Why this start is bad, as a list; empty for a good one."""
     why = []
     if len(lights) < need:
         why.append("%d keyboard light change(s), not %d" % (len(lights), need))
+    if lights_only:
+        return why
     if watts is None:
         why.append("no watts read")
     elif watts < GOOD_MW:
@@ -114,7 +116,7 @@ def off(card, reason):
     return False
 
 
-def one(out, n, card):
+def one(out, n, card, lights_only=False):
     if plug() != (False, 0):
         print("REFUSED: the plug is not off at 0 mW")
         return 2
@@ -142,7 +144,9 @@ def one(out, n, card):
     lights, need = light_changes(t0)
     lights = [t - t0 for t in lights]
     watts = seen[-1][1]
-    why = judge(lights, watts, need)
+    if lights_only:
+        need = 1        # past the BIOS; with a card out DOS may not get ready
+    why = judge(lights, watts, need, lights_only)
     if not why:
         # The clock chip's line, by the minute: the date in it is 1980 when
         # the chip was silent, and the whole file takes minutes to scroll by.
@@ -231,6 +235,10 @@ def main(argv=None):
     p.add_argument("--out", required=True)
     p.add_argument("--n", type=int, required=True)
     p.add_argument("--card", default="")
+    p.add_argument("--lights-only", action="store_true",
+                   help="cards or drives are out, or another processor is in: "
+                        "the watt limit does not hold then, and one light "
+                        "change (past the BIOS) is enough")
     p = sub.add_parser("chip")
     p.add_argument("--out", required=True)
     p.add_argument("--n", type=int, required=True)
@@ -242,7 +250,7 @@ def main(argv=None):
         return 0 if off(a.card, "between start tests") else 1
     if a.cmd == "chip":
         return chip(a.out, a.n)
-    return one(a.out, a.n, a.card)
+    return one(a.out, a.n, a.card, a.lights_only)
 
 
 if __name__ == "__main__":
