@@ -90,6 +90,22 @@ def running(name):
     return lamp_says(name)
 
 
+def draw():
+    """What the plug says about a machine that does not answer. Measured on
+    the Gateway with the OverDrive, 2026-12-23: 29 to 30 W working or at C:\\>,
+    about 26 W hung in a game or stuck in BIOS."""
+    try:
+        mw = (vc_json("power", "state").get("power") or {}).get("power_mw")
+    except Exception:                           # noqa: BLE001
+        mw = None
+    if not isinstance(mw, (int, float)):
+        return "The plug gives no watts."
+    return "It draws %.1f W; %s" % (mw / 1000.0, (
+        "it is off." if mw < 8000 else
+        "about 26 W is how it looked when it stood in BIOS or a game."
+        if mw < 28000 else "that is the draw of a machine that works."))
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(
         description="Restart the target into one boot profile and prove it.")
@@ -125,14 +141,14 @@ def main(argv=None):
             r = select_boot_profile(str(digit))
             if r is None:
                 print("COULD NOT TELL: it did not get back to a prompt that "
-                      "answers. Look at the camera.")
+                      "answers. Look at the camera. " + draw())
                 return 2
             print("  prompt back after %.0f s" % r["ready_s"])
         else:
             # A transfer says it is finished while its last boot is running.
             time.sleep(boot_left(time.time()))
             if wait_for_prompt(60) is None:
-                print("COULD NOT TELL: nothing answers the keyboard.")
+                print("COULD NOT TELL: nothing answers the keyboard. " + draw())
                 return 2
         got = running(name)
     finally:

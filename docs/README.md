@@ -150,9 +150,9 @@ what each reading should say, and what to do if it fails to POST.
 the board's CPU jumpers (from a published guide), what the owner and we each do,
 the checks with the reading to expect on each chip, and what changes for runs.
 
-**`CARD-RESCUE.md`** — the Gateway stands in BIOS and does not find its disk:
-the one next start, what the owner looks at inside, how to take a full copy of
-the CF card, the older copies there are, and what a new card must be.
+**`CARD-RESCUE.md`** — the Gateway does not start: how a good start looks and
+how a bad one does (BIOS line, watts, keyboard lights), what the owner looks at
+inside, how to take a full copy of the CF card, and what a new card must be.
 
 **`ROUND-TELEMETRY.md`** — what a Gateway round can record while the VGA
 capture stick is dead: each source's rate and blind spots, and how to run a

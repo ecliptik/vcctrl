@@ -1,24 +1,43 @@
-# The Gateway does not find its disk: steps, copy, new card
+# The Gateway does not start: steps, card copy, new card
 
-Written 2026-12-23, after DOSKUTSU hung at about 15:14 PT and the one power
-cycle at 15:26 ended on the BIOS screen: both RAM lines passed, a blinking
-cursor, no DOS for more than 5 minutes (normal: about 75 s). Off since 15:34.
-**That the disk is the cause is likely from where the BIOS stands, not
-proven.**
+Written 2026-12-23. **What happened:** DOSKUTSU hung between 15:13:37 and
+15:14:37 PT after 8 hours of work. The next three starts failed. After the
+owner had pulled the plug for 10 seconds it started, about 16:08.
 
-**The second start (15:44, on the owner's word, after 10 minutes off) was
-worse**: 3 minutes 40 seconds with no picture at all, not even the BIOS text,
-and no keyboard light change, so DOS was not reached. The machine drew its
-usual 26 W. Off since 15:48. A bad CF card alone does not normally keep the
-BIOS text away. So the card is no longer the first suspect: a loose contact,
-the power supply, the processor, the video card, or only a monitor that did
-not wake are all open.
+**It was not the disk.** The pictures of a good and a bad start differ before
+the BIOS gets that far:
+
+| Good (12-21) | Bad (12-23, 15:26) |
+|---|---|
+| CPU = Pentium 80 MHz | CPU = ??? ??? MHz |
+| both RAM lines passed | both RAM lines passed |
+| System BIOS shadowed, Video BIOS shadowed, PS/2 Mouse detected, Plug and Play | nothing more, a cursor |
+
+So the BIOS did not recognise the processor. Suspects, none proven: seat and
+cooling of the OverDrive, the supply voltage at the start, the clock chip
+(misread on 2026-12-21), the board. In the good start at 16:10 the network card
+also got no resources from the BIOS (`E100BODI`: "did not receive the proper
+resources from the PCI BIOS"). A start on 12-21 13:23 looks like the bad ones.
+
+**A start is good when all three are true:**
+
+1. the BIOS picture says `Pentium 80 MHz`;
+2. the plug reads 29 to 30 W at `C:\>`. About **26 W** means that the processor
+   stands: so it was in the hung game, and in the bad starts;
+3. the keyboard lights change twice, within a minute or so of power-on.
+
+No picture alone proves nothing: on the 15:44 start the monitor was off. Its
+blue light at the lower right of the camera picture shows whether it is on.
+
+Relay off for 16 seconds, 11 minutes and 20 minutes did not cure it. Pulling
+the plug did, once; that may be chance.
 
 ## 1. The next start (only on the owner's word)
 
 1. Off for at least 10 minutes at 0 mW. Then on, once.
 2. Type nothing, and start no tool that types: `vcctrl-boot --check` presses
-   Num Lock. Take a camera picture every few seconds for 3 minutes.
+   Num Lock. Type nothing ahead either: DOS keeps 15 keys and drops the rest.
+   Take a camera picture every few seconds for 3 minutes.
 3. It reaches `C:\>`: `DIR C:\`, then `CHKDSK C:` **without /F**. A picture of
    both. Delete nothing and repair nothing.
 4. It stands again: off, 0 mW, and it stays off. No third start, no BIOS setup.
@@ -27,36 +46,23 @@ not wake are all open.
 
 **First, with the machine still off: the monitor.** Is it switched on, what
 colour is its light, is the video cable firm at both ends? If the monitor was
-off, the second start tells nothing about the machine: say so and stop here.
+off, a black picture tells nothing about the machine.
 
 Then pull the power cord out of the picoPSU brick. Go on only when the fans
 are still. Touch bare metal of the case first.
 
-1. **Look and smell**: anything loose, dark, bulged or burnt, or lying on the
-   board? The CF adapter lies loose on top: is metal under it?
-2. **Power plugs**: picoPSU, the ATX4VC and the plugs on the board. Push each
+1. **Processor**: is the OverDrive level in its socket, the lever fully down,
+   its fan plug on, does the fan turn freely? This is the first suspect.
+2. **Look and smell**: anything loose, dark, bulged or burnt, or metal lying
+   on the board or under the loose CF adapter?
+3. **Power plugs**: picoPSU, the ATX4VC and the plugs on the board. Push each
    one home. Do not turn any plug round.
-3. **Processor**: is the OverDrive level in its socket, the lever down, the fan
-   plug on?
-4. **Cards**: press the video card down firmly, then the others.
-5. **The CF card**: pull it out of the adapter, look for a bent pin, push it
-   back in. Then the adapter's power plug and both ends of the flat cable.
-6. **Read the card in a USB reader** on another computer while it is out
-   (section 3). That shows whether the card is alive, and gives the full copy.
-7. Power cord in, tell vcctrl; vcctrl switches it on. **Stay for that start**
-   if you can: do the fans turn, does the monitor light change, are there beeps
-   (count them, long or short)? Nobody can hear them from here.
-8. Still no picture: off. Next try, on your word: the flat cable off the board,
-   so without any disk. BIOS text then means adapter, cable or card.
-
-How to read the result:
-
-| In the reader | In the machine | Then it is most likely |
-|---|---|---|
-| card is read to the end | stands again | adapter, cable or power plug |
-| card is not seen, or stops with errors | stands | the card |
-| card is read to the end | starts | a bad contact, or the card needed time without power |
-| either | no picture at all | not the card: power, processor, video card or board |
+4. **Cards**: press the video card down firmly, then the network card and the
+   others. The clock chip (nwX287) too: is it level in its socket?
+5. Power cord in, tell vcctrl. **Stay for that start** if you can: does the
+   processor's fan turn, and what does the line `CPU =` say?
+6. `???` again: pull the plug for 10 seconds, once, and look again. Write down
+   both results.
 
 ## 3. The full copy
 

@@ -17565,6 +17565,12 @@ def test_vcctrl_boot_only_believes_dos_about_the_profile():
     import importlib.util as _u
     print("\nvcctrl-boot: the profile is proved, not assumed")
     path = os.path.join(HERE, os.pardir, "harness", "vcctrl-boot")
+    b2 = _load("harness/vcctrl-boot", "boot_w")
+    for mw, word in ((26200, "stood in BIOS"), (29300, "works"), (0, "off"),
+                     (None, "no watts")):
+        b2.vc_json = lambda *a, _m=mw, **k: {"power": {"power_mw": _m}}
+        check("the watts of a silent machine are read: %s" % mw,
+              word in b2.draw(), b2.draw())
     # Killed while it waits, it still lets the keyboard go.
     import subprocess
     fake = (
