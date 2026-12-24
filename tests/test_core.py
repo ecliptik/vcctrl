@@ -18880,7 +18880,8 @@ def test_starts_judges_one_start_and_switches_a_bad_one_off():
     import tempfile
     st = _load("harness/vcctrl-starts", "starts_t")
 
-    def run(lights=(20, 32), watts=29300, before=(False, 0), obeys=True):
+    def run(lights=(20, 32), watts=29300, before=(False, 0), obeys=True,
+            stood=(0, 1, 1)):
         """Exit code and what was switched or typed."""
         clock, plug, did = [1000.0], {"on": before[0], "mw": before[1]}, []
 
@@ -18893,8 +18894,9 @@ def test_starts_judges_one_start_and_switches_a_bad_one_off():
         st.vc_json = lambda *a: (
             {"power": {"on": plug["on"], "power_mw": plug["mw"]}}
             if a[0] == "power" else
-            {"changes": [{"t": 900.0}] + [
-                {"t": plug["t"] + x} for x in lights]})
+            {"changes": [{"t": plug["t"] + x} for x in lights] + [
+                {"t": 900.0, "to": dict(zip(
+                    ("numlock", "capslock", "scrolllock"), stood))}]})
         st.grab_camera = lambda tag: tag
         st.time = type("T", (), {
             "time": staticmethod(lambda: clock[0]),
@@ -18911,7 +18913,11 @@ def test_starts_judges_one_start_and_switches_a_bad_one_off():
           rc == 0 and did[0] == "power on" and "power off" not in did
           and "RTC.LOG" in did[-1], did)
     check("a minute at 0 mW comes before it", end >= 1000 + 60 + st.RECORD_S)
+    check("after a start that was cut, one change is a good start's",
+          run(lights=(32,), stood=(1, 0, 0))[0] == 0)
     for name, how in (("no lights", {"lights": ()}),
+                      ("no lights after a cut start",
+                       {"lights": (), "stood": (1, 0, 0)}),
                       ("one light change", {"lights": (20,)}),
                       ("26 W", {"watts": 26200}),
                       ("no watts", {"watts": None})):

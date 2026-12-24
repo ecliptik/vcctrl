@@ -24,7 +24,9 @@ resources from the PCI BIOS"). A start on 12-21 13:23 looks like the bad ones.
 1. the BIOS picture says `Pentium 80 MHz`;
 2. the plug reads 29 to 30 W at `C:\>`. About **26 W** means that the processor
    stands: so it was in the hung game, and in the bad starts;
-3. the keyboard lights change twice, within a minute or so of power-on.
+3. the keyboard lights change twice, within a minute or so of power-on. Once is
+   enough right after a start that was cut short: the BIOS's pattern is then
+   still standing (seen 2026-12-23, 17:50).
 
 No picture alone proves nothing: on the 15:44 start the monitor was off. Its
 blue light at the lower right of the camera picture shows whether it is on.

@@ -52,20 +52,29 @@ def plug():
 
 
 def light_changes(since):
-    """Wall-clock times of the keyboard light changes after `since`."""
+    """(times of the keyboard light changes after `since`, how many a good
+    start makes). It is two: the BIOS sets Num Lock alone, the end of
+    AUTOEXEC sets Scroll Lock. But a start cut in between leaves the BIOS's
+    pattern standing, and the next start's first change is then none
+    (2026-12-23 17:50, a good start with one change)."""
     try:
         got = vc_json("led-changes", "50").get("changes") or []
     except Exception as exc:                    # noqa: BLE001
         sys.stderr.write("lights: %s\n" % exc)
-        return []
-    return sorted(e["t"] for e in got if e["t"] > since)
+        return [], 2
+    got = sorted(got, key=lambda e: e["t"])
+    before = [e["to"] for e in got if e["t"] <= since]
+    stood = bool(before) and all(
+        bool(before[-1].get(k)) is (k == "numlock")
+        for k in ("numlock", "capslock", "scrolllock"))
+    return [e["t"] for e in got if e["t"] > since], 1 if stood else 2
 
 
-def judge(lights, watts):
+def judge(lights, watts, need=2):
     """Why this start is bad, as a list; empty for a good one."""
     why = []
-    if len(lights) < 2:
-        why.append("%d keyboard light change(s), not two" % len(lights))
+    if len(lights) < need:
+        why.append("%d keyboard light change(s), not %d" % (len(lights), need))
     if watts is None:
         why.append("no watts read")
     elif watts < GOOD_MW:
@@ -123,9 +132,10 @@ def one(out, n, card):
             bios.append(shot)
         seen.append((at, plug()[1]))
         time.sleep(max(0.0, PICTURE_S - (time.time() - t0 - at)))
-    lights = [t - t0 for t in light_changes(t0)]
+    lights, need = light_changes(t0)
+    lights = [t - t0 for t in lights]
     watts = seen[-1][1]
-    why = judge(lights, watts)
+    why = judge(lights, watts, need)
     if not why:
         # Only this start's hour: the whole file takes minutes to scroll by.
         vc("type", 'CLS\n')
@@ -150,7 +160,7 @@ def one(out, n, card):
         off(card, "start test %d was bad" % n)
         return 1
     print("GOOD start %d, C:\\> after %.0f s, if the BIOS line agrees."
-          % (n, lights[1]))
+          % (n, lights[need - 1]))
     print("LOOK for 'Pentium 80 MHz' in:\n  " + "\n  ".join(bios or ["NONE"]))
     return 0
 
