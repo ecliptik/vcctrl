@@ -345,6 +345,9 @@ switched off at once, and it never tries twice.
     harness/vcctrl-starts one --out DIR --n 1 --card vcctrl
     harness/vcctrl-starts off --card vcctrl      # before the next one
 
+While somebody measures at the machine, `one --keep-on --off-s 0` starts at once
+and leaves a bad start on until `off`.
+
 With the owner's word for a whole series, up to ten starts, over at the second
 bad one; 1 or 15 minutes at 0 mW before each, about two hours for all ten:
 

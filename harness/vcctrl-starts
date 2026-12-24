@@ -12,6 +12,7 @@ first. `one` refuses unless the plug is off, waits until it has read 0 mW for
 picture every two seconds, the plug's watts, the keyboard lights. A start is
 GOOD when the lights changed twice and the plug reads 27.5 W or more. On anything
 else it switches the plug off and exits 1: no second try, somebody has to look.
+With --keep-on it leaves a bad start on, for a meter at the machine.
 
 It cannot read the BIOS line; it prints which pictures show it. Write that line
 down, but don't judge by it: on 2026-12-23 one start stood there with
@@ -140,7 +141,7 @@ def lit(shot):
         return None
 
 
-def one(out, n, card, lights_only=False, off_s=OFF_S):
+def one(out, n, card, lights_only=False, off_s=OFF_S, keep_on=False):
     if plug() != (False, 0):
         print("REFUSED: the plug is not off at 0 mW")
         return 2
@@ -204,6 +205,9 @@ def one(out, n, card, lights_only=False, off_s=OFF_S):
              "no" if watts is None else "%.1f" % (watts / 1e3)))
     if why:
         print("BAD start %d: %s" % (n, "; ".join(why)))
+        if keep_on:
+            print("STILL ON: somebody is measuring. `off` when they are done.")
+            return 1
         off(card, "start test %d was bad" % n)
         return 1
     print("GOOD start %d, C:\\> after %.0f s."
@@ -351,6 +355,12 @@ def main(argv=None):
                    help="cards or drives are out, or another processor is in: "
                         "the watt limit does not hold then, and one light "
                         "change (past the BIOS) is enough")
+    p.add_argument("--keep-on", action="store_true",
+                   help="somebody is measuring at the machine: leave a bad "
+                        "start on too, until `off`")
+    p.add_argument("--off-s", type=int, default=OFF_S,
+                   help="seconds at 0 mW first (%(default)s); 0 when it has "
+                        "been off for long and somebody is waiting")
     p = sub.add_parser("series")
     p.add_argument("--out", required=True, help="a new folder")
     p.add_argument("--done", required=True,
@@ -370,7 +380,7 @@ def main(argv=None):
         return series(a.out, a.done, a.card)
     if a.cmd == "chip":
         return chip(a.out, a.n)
-    return one(a.out, a.n, a.card, a.lights_only)
+    return one(a.out, a.n, a.card, a.lights_only, a.off_s, a.keep_on)
 
 
 if __name__ == "__main__":

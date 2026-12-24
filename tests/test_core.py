@@ -19118,6 +19118,12 @@ def test_starts_judges_one_start_and_switches_a_bad_one_off():
         rc, did, _ = run(**how)
         check("%s: off, one start only, nothing typed" % name,
               rc == 1 and did == ["power on", "power off"], (rc, did))
+    rc, did, end = run(lights=(), watts=26200, keep_on=True, off_s=0)
+    check("while somebody measures a bad start stays on, and is still bad",
+          rc == 1 and did == ["power on"], (rc, did))
+    check("and it starts at once", end < 1000 + st.RECORD_S + 10, end)
+    check("but a plug that does not go on is switched off then too",
+          run(obeys=False, keep_on=True)[1] == ["power on", "power off"])
     check("with cards out few watts and one light are a good start",
           run(watts=22000, lights=(20,), lights_only=True)[0] == 0)
     check("but no light is a bad one there too",
