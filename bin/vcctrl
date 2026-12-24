@@ -277,6 +277,8 @@ if [[ $rc -ne 0 ]]; then
   else
     rm -f -- "$local_out" 2>/dev/null || true
   fi
+  # Its answer still counts: `state` says why there is no picture.
+  cat -- "$remote_stdout"
   exit $rc
 fi
 

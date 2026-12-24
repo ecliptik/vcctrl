@@ -6981,6 +6981,27 @@ def test_wrapper_out_is_the_callers_disk():
           r.returncode == 3 and "not a directory" in r.stderr,
           (r.returncode, r.stderr.strip()[:120]))
 
+    # No picture: status 1, no file, and the answer still comes through. The
+    # MCP server needs its `state` (2026-12-24). An `ssh` that answers so.
+    fake = os.path.join(d, "ssh")
+    with open(fake, "w") as f:
+        f.write("""#!/bin/sh
+case "$*" in
+  *mkdir*) echo '{"picture": false, "state": "unavailable"}'; exit 1 ;;
+esac
+""")
+    os.chmod(fake, 0o755)
+    old = os.path.join(d, "old.jpg")
+    with open(old, "w") as f:
+        f.write("an earlier picture")
+    r = subprocess.run([wrapper, "shot", "--out", old], capture_output=True,
+                       text=True, timeout=30,
+                       env=dict(os.environ, VCCTRL_HOST="nowhere.invalid",
+                                PATH=d + os.pathsep + os.environ["PATH"]))
+    check("no picture: status 1, the old file gone, the state on stdout",
+          r.returncode == 1 and not os.path.exists(old)
+          and '"unavailable"' in r.stdout, (r.returncode, r.stdout, r.stderr))
+
 
 def test_a_bad_argument_is_a_usage_error_not_a_traceback():
     """`mouse drag --help` crashed the client with a ValueError traceback
