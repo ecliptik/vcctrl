@@ -110,6 +110,9 @@ The same checks took 6 minutes on 12-17 with the machine already on [log].
   The check for it is a run with a known answer. DOSKUTSU's shipped build gave
   25.2, 25.9 and 25.8 fps on the DX2-66 with this Mach64 card (FR1) [log].
 - The scan and the transfer restart the machine twice each.
+- If `MEM` shows another free XMS than 43,556K in PGSB: `ECHO @SET XMSKB=nnnnn >
+  C:\DK6\XMSKB.BAT` once the kit is on the card, or sdlports' kit stops for
+  nothing. More than 48,128K is the silent clock chip, not a new number.
 
 ## What to do differently on the DX2-66
 

@@ -266,6 +266,10 @@ With the new card in:
 6. `C:\VGACAP\MODE12`, then Ctrl-Alt-Del. Back at `C:\>` in PGSB.
 7. Identify: a dinspect scan (it asks the chip, not UniVBE): `S3 ViRGE/DX`, 4 MB.
    `vcctrl-cardid` needs the log of a game run, so it comes with the first run.
+   **Free XMS in the same scan:** if it is not 43556 KB with 48128 KB fitted, tell
+   sdlports' kits once each kit is on the card, or they stop for nothing:
+   `ECHO @SET XMSKB=nnnnn > C:\DKS3\XMSKB.BAT`. Only from a good start in PGSB; more
+   than 48128 KB is the silent clock chip, not a new number.
 
 Going back the same evening: power off, cord out, Mach64 in, power on, copy the
 two `.M64` files back over `UNIVBE.DRV` and `UVCONFIG.DAT`, restart, scan again
@@ -306,7 +310,7 @@ Then the agent, watching through the room camera:
 8. UVCONFIG, steps 4 to 6 of the section above (`MODE03`, look, `UVCONFIG.EXE`, look,
    `MODE12`, Ctrl-Alt-Del). In August it asked nothing. It should name `Cirrus Logic
    CL-GD5434 PCI with 1 MB`; that is this chip, UniVBE calls the 5430 so.
-9. Scan again, then the known-answer run, then the night's batch. 1 MB is half the
+9. Scan again (free XMS as in step 7 of the S3 section), then the known-answer run, then the night's batch. 1 MB is half the
    Mach64's memory: a game that wants 640x480 with several pages may pick another mode,
    and its log says which.
 
