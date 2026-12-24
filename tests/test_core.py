@@ -18360,7 +18360,8 @@ def test_demo_checks_its_list_and_stops_at_the_first_wrong_thing():
           [(p["profile"], p["ids"]) for p in plan["parts"]]
           == [("PGSB", ["CRAB"]), ("PGGUS", ["FERN", "HAWK"])], plan)
     check("the restart between them counts", plan["total_s"]
-          == 3 * (45 + demo.CARD_S + demo.GAP_S) + demo.RESTART_S
+          == 3 * (45 + demo.CARD_S + demo.CUE_S + demo.GAP_S)
+          + demo.RESTART_S
           + demo.CARD_S, plan)
     out = demo.files_of(good, ids)
     b1, b2 = out["PART1.BAT"], out["PART2.BAT"]

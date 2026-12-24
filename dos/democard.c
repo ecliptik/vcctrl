@@ -1,6 +1,8 @@
 /* democard.c -- the title card before each scene of a demo on the target.
  *
- *     DEMOCARD file.DAT ID         card, about 8 s; exit 0 play it, 1 skip it
+ *     DEMOCARD file.DAT ID         card, about 8 s, then what to look at or
+ *                                  listen for, very large, 5 s;
+ *                                  exit 0 play it, 1 skip it (first card only)
  *     DEMOCARD file.DAT ID /END    the scene is over: one log line, no card
  *     DEMOCARD file.DAT ID /NEXT   "restarting, next is ID"; stays on screen
  *     DEMOCARD file.DAT ID /LAST   the end card (ID is the last scene shown)
@@ -39,6 +41,7 @@
 #define COLS 40
 #define ROWS 25
 #define CARD_S 8
+#define CUE_S 5
 #define LOGFILE "C:\\XFER\\OUT\\DEMO.LOG"
 #define POLLS 60000U
 
@@ -462,6 +465,75 @@ static void card_close(void)
     set_mode(old_mode);
 }
 
+/* ---- the second card: 320x200, the BIOS's own 8x8 letters enlarged ------ */
+
+static void letters(int x, int y, int scale, unsigned char colour,
+                    const char *s, int n)
+{
+    union REGPACK r;
+    const unsigned char __far *rom;
+    unsigned char __far *px;
+    int row, col, i;
+
+    memset(&r, 0, sizeof r);
+    r.w.ax = 0x1130;                            /* where the 8x8 font lies */
+    r.h.bh = 3;
+    intr(0x10, &r);
+    rom = (const unsigned char __far *)MK_FP(r.w.es, r.w.bp);
+    for (i = 0; i < n && s[i]; i++, x += 8 * scale)
+        for (row = 0; row < 8 * scale; row++) {
+            px = (unsigned char __far *)MK_FP(0xA000,
+                                              (unsigned)(y + row) * 320U + x);
+            for (col = 0; col < 8 * scale; col++)
+                if (rom[(s[i] & 0x7F) * 8 + row / scale] & (128 >> col / scale))
+                    px[col] = colour;
+        }
+}
+
+/* Wraps at spaces; draws only if `draw`. Returns the number of lines, or 99
+ * when a word is longer than a line. */
+static int wrapped(const char *s, int cols, int scale, int top, int draw)
+{
+    int n, lines = 0;
+
+    while (*s) {
+        n = strlen(s);
+        if (n > cols) {
+            for (n = cols; n > 0 && s[n] != ' '; n--)
+                ;
+            if (!n)
+                return 99;
+        }
+        if (draw)
+            letters(4, top + lines * (8 * scale + 4), scale, 15, s, n);
+        lines++;
+        s += n;
+        while (*s == ' ')
+            s++;
+    }
+    return lines;
+}
+
+static void cue_card(const char *id)
+{
+    char text[130], *body;
+
+    sprintf(text, "%s %s", sec[NOTE], sec[NOTE2]);
+    body = strchr(text, ':');
+    if (!body || strspn(body + 1, " ") == strlen(body + 1))
+        return;
+    *body++ = 0;
+    body += strspn(body, " ");
+    set_mode(0x13);
+    letters(4, 6, 3, 14, text, 10);
+    letters(252, 6, 2, 7, id, 4);
+    if (wrapped(body, 13, 3, 52, 0) <= 5)
+        wrapped(body, 13, 3, 52, 1);
+    else
+        wrapped(body, 19, 2, 52, 1);            /* 78 letters: 7 lines */
+    hold(CUE_S);
+}
+
 static void log_line(const char *id, const char *what)
 {
     struct dosdate_t d;
@@ -583,6 +655,8 @@ int main(int argc, char **argv)
     }
     log_line(id, gone ? "MISSING" : ok ? "PLAY" : "SKIP");
     hold(CARD_S);
+    if (ok)
+        cue_card(id);
     card_close();
     return ok ? 0 : 1;
 }

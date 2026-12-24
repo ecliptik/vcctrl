@@ -354,7 +354,8 @@ and watts decide (`lab/CARD-RESCUE.md`). For the quiet half hour afterwards:
 `harness/vcctrl-demo` plays a list of scenes. Before each one a card fills the
 monitor for 8 seconds: the four-letter ID, the game, and the CPU, video card and
 sound as `DEMOCARD.EXE` reads them at that moment. If they are not as listed, the
-card says so and the scene is skipped.
+card says so and the scene is skipped. A second card says for 5 seconds, in very
+large letters, what to look at or listen for.
 
     make -C dos demo                          # once: DEMOCARD.EXE
     harness/vcctrl-demo check scenes.tsv      # touches nothing
@@ -363,6 +364,13 @@ card says so and the scene is skipped.
     harness/vcctrl-demo run OUT --tell lab    # hold rig.gateway2000 first
     harness/vcctrl-demo run OUT --only CRAB   # one scene, again or by itself
     harness/vcctrl-demo run OUT --from CRAB   # from that scene to the end
+
+**A scene hangs** (the picture stands still for more than three minutes, no next
+card). For the owner: *switch the Gateway off, count to 60, switch it on, and tell
+us the last four letters you saw; we go on with the next scene.* For us:
+
+    vcctrl power off      # hold; 60 s at 0 mW; then power on, and wait for C:\>
+    harness/vcctrl-demo run OUT --from NEXTID     # it checks the profile itself
 
 **Pause and repeat:** nothing can pause a running batch. For an evening with
 breaks, play it scene by scene with `--only`; the machine waits at `C:\>` in

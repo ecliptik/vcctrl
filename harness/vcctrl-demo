@@ -11,7 +11,8 @@
     vcctrl-demo run   OUTDIR --from CRAB    play from that scene to the end
 
 The person watching only watches: DEMOCARD.EXE (dos/democard.c) shows the ID,
-the game and the hardware it READ, then the game runs, then the next card. A
+the game and the hardware it READ, then a second card in very large letters what
+to look at or listen for, then the game runs, then the next card. A
 scene whose hardware is not as listed says so on its card and is skipped.
 
 SCENES.tsv, tab-separated, header line first, one scene per line, in order:
@@ -88,12 +89,16 @@ DEST = "C:\\DEMO"
 LAMP = boot.LAMP
 COLUMNS = ("id", "dir", "command", "set", "profile", "cpu", "video", "sound",
            "seconds")
+GO_ON = "TO GO ON after a scene that hangs: vcctrl power off, wait 60 s, " \
+        "vcctrl power on; at C:\\> vcctrl-demo run %s --from the ID that " \
+        "comes after the last card"
 KNOWN = {"cpu": {"PODP5", "486DX2", "486DX4", "486", "P5"},
          "video": {"MACH64", "VIRGE", "VIRGEDX", "CIRRUS", "S3"},
          "sound": {"GUS", "SB", "SB16", "ADLIB"}}
 CUES = ("LOOK AT", "LISTEN FOR")    # IDS.tsv's column, first on the card's note
 PROFILES = set(boot.MENU) - {"NET", "CLEAN"}
 CARD_S = 8              # dos/democard.c's CARD_S
+CUE_S = 5               # its second card, what to look at or listen for
 GAP_S = 5               # loading the card twice and the mode changes, a guess
 RESTART_S = 100         # Ctrl-Alt-Del to a proven profile
 LIMIT_S = 15 * 60       # lab, 2026-12-23: at most 15 minutes in one go
@@ -141,7 +146,7 @@ def parts_of(scenes):
 
 
 def play_s(scenes):
-    return sum(int(s["seconds"]) + CARD_S + GAP_S for s in scenes)
+    return sum(int(s["seconds"]) + CARD_S + CUE_S + GAP_S for s in scenes)
 
 
 def total_s(scenes):
@@ -435,6 +440,7 @@ def run(outdir, tell, start=None, one=False):
         print("played to the end. Log: vcctrl get-file DEMO.LOG --return")
         return 0
     print("STOPPED: %s. The machine is left as it is." % wrong)
+    print(GO_ON % outdir)
     for who in filter(None, tell.split(",")):
         try:
             r = subprocess.run(["ws", "send", who, "Demo stopped: " + wrong,
